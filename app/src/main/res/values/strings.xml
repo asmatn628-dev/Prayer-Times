@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Prayer Times</string>
+    <string name="widget_description">Quick view of today\'s 5 daily prayer timings and upcoming Salah</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_qibla">Qibla</string>
+    <string name="nav_tasbeeh">Tasbeeh</string>
+    <string name="nav_calendar">Calendar</string>
+    <string name="nav_settings">Settings</string>
+    <string name="prayer_fajr">Fajr</string>
+    <string name="prayer_sunrise">Sunrise</string>
+    <string name="prayer_dhuhr">Dhuhr</string>
+    <string name="prayer_asr">Asr</string>
+    <string name="prayer_maghrib">Maghrib</string>
+    <string name="prayer_isha">Isha</string>
+    <string name="location_permission_rationale">Location access calculates accurate prayer times and Qibla direction offline for your exact position.</string>
+    <string name="notification_permission_rationale">Notifications deliver timely Adhan reminders and the optional quick-view 5-prayer panel.</string>
+</resources>

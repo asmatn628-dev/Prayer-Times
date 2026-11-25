@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#111B18</color>
+    <color name="widget_border">#24352F</color>
+    <color name="widget_text_primary">#EDF3F0</color>
+    <color name="widget_text_secondary">#99ADA5</color>
+    <color name="widget_accent">#6ED3B0</color>
+    <color name="widget_highlight_bg">#1B332B</color>
+    <color name="widget_gold">#E6C78B</color>
+    <color name="notif_bg">#16201D</color>
+    <color name="notif_text_primary">#EDF3F0</color>
+    <color name="notif_text_secondary">#99ADA5</color>
+    <color name="notif_accent">#6ED3B0</color>
+    <color name="notif_highlight_bg">#1D372E</color>
+</resources>

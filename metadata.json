@@ -1,0 +1,6 @@
+{
+  "name": "Prayer Times",
+  "description": "Minimalist offline-ready Islamic Prayer Times app with GPS precision, Qibla compass, monthly Salah calendar, home screen widget, persistent quick-view panel, and customizable per-prayer Adhan alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

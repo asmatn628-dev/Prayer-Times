@@ -1,0 +1,493 @@
+package com.example.ui.screens
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.model.AsrJuristicMethod
+import com.example.model.CalculationMethod
+import com.example.model.HighLatitudeMethod
+import com.example.model.PrayerType
+import com.example.model.ThemeMode
+import com.example.ui.viewmodel.PrayerUiState
+import com.example.widget.PrayerWidgetProvider
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+  uiState: PrayerUiState,
+  onOpenLocationPicker: () -> Unit,
+  onThemeModeChange: (ThemeMode) -> Unit,
+  onUse24HourChange: (Boolean) -> Unit,
+  onCalculationMethodChange: (CalculationMethod) -> Unit,
+  onAsrMethodChange: (AsrJuristicMethod) -> Unit,
+  onHighLatMethodChange: (HighLatitudeMethod) -> Unit,
+  onPersistentPanelChange: (Boolean) -> Unit,
+  onEditPrayerAlert: (PrayerType) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val settings = uiState.settings
+
+  var showCalcMethodDialog by remember { mutableStateOf(false) }
+  var showAsrDialog by remember { mutableStateOf(false) }
+  var showHighLatDialog by remember { mutableStateOf(false) }
+
+  Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    LazyColumn(
+      modifier = Modifier.fillMaxSize().widthIn(max = 640.dp),
+      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      item {
+        Text(
+          text = "Settings",
+          style = MaterialTheme.typography.headlineMedium,
+          color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+          text = "Customize calculation precision, appearance, and Adhan alerts",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
+      // Appearance & Time Format
+      item {
+        SectionLabel("Appearance & Format")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Outlined.DarkMode,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = "Theme",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              ThemeMode.entries.forEach { mode ->
+                FilterChip(
+                  selected = settings.themeMode == mode,
+                  onClick = { onThemeModeChange(mode) },
+                  label = { Text(mode.displayName) },
+                  modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}"),
+                )
+              }
+            }
+
+            HorizontalDivider(
+              modifier = Modifier.padding(vertical = 12.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.AccessTime,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "24-Hour Time",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Display timings in 24h format (e.g. 17:42)",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.use24HourFormat,
+                onCheckedChange = onUse24HourChange,
+                modifier = Modifier.testTag("settings_24h_switch"),
+              )
+            }
+          }
+        }
+      }
+
+      // Location & Calculation Rules
+      item {
+        SectionLabel("Calculation & Offline Location")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column {
+            SettingsNavRow(
+              icon = Icons.Outlined.LocationOn,
+              title = "Location",
+              subtitle = "${settings.location.displayLabel} (${if (settings.location.isGps) "GPS" else "Saved Offline"})",
+              onClick = onOpenLocationPicker,
+              testTag = "settings_location_row",
+            )
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            SettingsNavRow(
+              icon = Icons.Outlined.Tune,
+              title = "Calculation Method",
+              subtitle = settings.calculationMethod.displayName,
+              onClick = { showCalcMethodDialog = true },
+              testTag = "settings_calc_method_row",
+            )
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            SettingsNavRow(
+              icon = Icons.Outlined.Tune,
+              title = "Asr Juristic Method",
+              subtitle = settings.asrMethod.displayName,
+              onClick = { showAsrDialog = true },
+              testTag = "settings_asr_method_row",
+            )
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            SettingsNavRow(
+              icon = Icons.Outlined.Tune,
+              title = "High-Latitude Adjustment",
+              subtitle = settings.highLatitudeMethod.displayName,
+              onClick = { showHighLatDialog = true },
+              testTag = "settings_high_lat_row",
+            )
+          }
+        }
+      }
+
+      // Notification Panel & Per-Prayer Customizable Adhan Alerts
+      item {
+        SectionLabel("Adhan Sound & Notification Panel")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "All-Time 5-Prayer Panel",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Persistent notification showing all 5 timings",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.persistentPanelEnabled,
+                onCheckedChange = onPersistentPanelChange,
+                modifier = Modifier.testTag("settings_persistent_panel_switch"),
+              )
+            }
+
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+
+            PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
+              val alert = settings.alertFor(prayer)
+              val timingStr =
+                if (!alert.enabled) {
+                  "Disabled"
+                } else if (alert.offsetMinutes == 0) {
+                  "At prayer time · ${alert.sound.displayName}"
+                } else {
+                  "${alert.offsetMinutes}m before · ${alert.sound.displayName}"
+                }
+              SettingsNavRow(
+                icon = Icons.Outlined.MusicNote,
+                title = "${prayer.displayName} Adhan",
+                subtitle = timingStr,
+                onClick = { onEditPrayerAlert(prayer) },
+                testTag = "settings_adhan_${prayer.name.lowercase()}",
+              )
+              if (idx < PrayerType.obligatoryPrayers.lastIndex) {
+                HorizontalDivider(
+                  modifier = Modifier.padding(horizontal = 16.dp),
+                  color = MaterialTheme.colorScheme.outlineVariant,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Home Screen Widget card
+      item {
+        SectionLabel("Home Screen Widget")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Outlined.Widgets,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = "Prayer Times Widget",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = "Add the 4x2 Prayer Times widget to your home screen for instant offline access to all 5 daily timings in light or dark mode.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+              Spacer(modifier = Modifier.height(12.dp))
+              OutlinedButton(
+                onClick = {
+                  val appWidgetManager = AppWidgetManager.getInstance(context)
+                  val provider = ComponentName(context, PrayerWidgetProvider::class.java)
+                  if (appWidgetManager.isRequestPinAppWidgetSupported) {
+                    appWidgetManager.requestPinAppWidget(provider, null, null)
+                  } else {
+                    Toast.makeText(
+                        context,
+                        "Long-press your home screen and select Widgets -> Prayer Times.",
+                        Toast.LENGTH_LONG,
+                      )
+                      .show()
+                  }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("pin_widget_button"),
+              ) {
+                Text("Add to Home Screen")
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+      }
+    }
+  }
+
+  if (showCalcMethodDialog) {
+    OptionPickerDialog(
+      title = "Calculation Method",
+      options = CalculationMethod.entries.map { it to it.displayName },
+      selected = settings.calculationMethod,
+      onSelect = {
+        onCalculationMethodChange(it)
+        showCalcMethodDialog = false
+      },
+      onDismiss = { showCalcMethodDialog = false },
+    )
+  }
+
+  if (showAsrDialog) {
+    OptionPickerDialog(
+      title = "Asr Juristic Method",
+      options = AsrJuristicMethod.entries.map { it to it.displayName },
+      selected = settings.asrMethod,
+      onSelect = {
+        onAsrMethodChange(it)
+        showAsrDialog = false
+      },
+      onDismiss = { showAsrDialog = false },
+    )
+  }
+
+  if (showHighLatDialog) {
+    OptionPickerDialog(
+      title = "High-Latitude Adjustment",
+      options = HighLatitudeMethod.entries.map { it to it.displayName },
+      selected = settings.highLatitudeMethod,
+      onSelect = {
+        onHighLatMethodChange(it)
+        showHighLatDialog = false
+      },
+      onDismiss = { showHighLatDialog = false },
+    )
+  }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+  Text(
+    text = text,
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary,
+  )
+}
+
+@Composable
+private fun SettingsNavRow(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  subtitle: String,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 14.dp)
+        .testTag(testTag),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(20.dp),
+    )
+    Spacer(modifier = Modifier.width(12.dp))
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Icon(
+      imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun <T> OptionPickerDialog(
+  title: String,
+  options: List<Pair<T, String>>,
+  selected: T,
+  onSelect: (T) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+    text = {
+      Column {
+        options.forEach { (value, label) ->
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clickable { onSelect(value) }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(selected = value == selected, onClick = { onSelect(value) })
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) { Text("Close") }
+    },
+  )
+}

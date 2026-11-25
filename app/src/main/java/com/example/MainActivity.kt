@@ -1,0 +1,345 @@
+package com.example
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.model.PrayerType
+import com.example.ui.components.LocationPickerSheet
+import com.example.ui.components.PrayerAlertEditorSheet
+import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.QiblaScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TasbeehScreen
+import com.example.ui.screens.TodayScreen
+import com.example.ui.theme.PrayerTimesTheme
+import com.example.ui.viewmodel.PrayerViewModel
+
+const val ROUTE_TODAY = "today"
+const val ROUTE_QIBLA = "qibla"
+const val ROUTE_TASBEEH = "tasbeeh"
+const val ROUTE_CALENDAR = "calendar"
+const val ROUTE_SETTINGS = "settings"
+
+private data class NavTab(
+  val route: String,
+  val label: String,
+  val selectedIcon: ImageVector,
+  val unselectedIcon: ImageVector,
+  val testTag: String,
+)
+
+private val APP_TABS =
+  listOf(
+    NavTab(ROUTE_TODAY, "Today", Icons.Filled.Schedule, Icons.Outlined.Schedule, "nav_today"),
+    NavTab(ROUTE_QIBLA, "Qibla", Icons.Filled.Explore, Icons.Outlined.Explore, "nav_qibla"),
+    NavTab(ROUTE_TASBEEH, "Tasbeeh", Icons.Filled.Spa, Icons.Outlined.Spa, "nav_tasbeeh"),
+    NavTab(
+      ROUTE_CALENDAR,
+      "Calendar",
+      Icons.Filled.CalendarMonth,
+      Icons.Outlined.CalendarMonth,
+      "nav_calendar",
+    ),
+    NavTab(
+      ROUTE_SETTINGS,
+      "Settings",
+      Icons.Filled.Settings,
+      Icons.Outlined.Settings,
+      "nav_settings",
+    ),
+  )
+
+class MainActivity : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    setContent {
+      val viewModel: PrayerViewModel = viewModel()
+      PrayerTimesRoot(viewModel = viewModel)
+    }
+  }
+}
+
+@Composable
+fun PrayerTimesRoot(viewModel: PrayerViewModel) {
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val navController = rememberNavController()
+  val navBackStackEntry by navController.currentBackStackEntryAsState()
+  val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_TODAY
+  val snackbarHostState = remember { SnackbarHostState() }
+
+  var showLocationPicker by rememberSaveable { mutableStateOf(false) }
+  var editingPrayerAlert by rememberSaveable { mutableStateOf<PrayerType?>(null) }
+  var pendingEnablePersistentPanel by remember { mutableStateOf(false) }
+
+  val locationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+      val granted =
+        result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+          result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+      if (granted) {
+        viewModel.refreshGpsLocation()
+      }
+    }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted && pendingEnablePersistentPanel) {
+        viewModel.setPersistentPanelEnabled(true)
+      }
+      pendingEnablePersistentPanel = false
+    }
+
+  // Request GPS once on first launch if no GPS update recorded yet and permission is already granted
+  LaunchedEffect(Unit) {
+    if (viewModel.hasLocationPermission() && uiState.settings.location.updatedAtMillis == 0L) {
+      viewModel.refreshGpsLocation()
+    }
+  }
+
+  LaunchedEffect(uiState.locationMessage) {
+    val msg = uiState.locationMessage
+    if (msg != null) {
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearLocationMessage()
+    }
+  }
+
+  fun handleRefreshGps() {
+    if (viewModel.hasLocationPermission()) {
+      viewModel.refreshGpsLocation()
+    } else {
+      locationPermissionLauncher.launch(
+        arrayOf(
+          Manifest.permission.ACCESS_COARSE_LOCATION,
+          Manifest.permission.ACCESS_FINE_LOCATION,
+        )
+      )
+    }
+  }
+
+  fun handleTogglePersistentPanel(enabled: Boolean) {
+    if (!enabled) {
+      viewModel.setPersistentPanelEnabled(false)
+      return
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
+      pendingEnablePersistentPanel = true
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      viewModel.setPersistentPanelEnabled(true)
+    }
+  }
+
+  fun handleOpenAlertEditor(prayer: PrayerType) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    editingPrayerAlert = prayer
+  }
+
+  fun navigateToTab(route: String) {
+    navController.navigate(route) {
+      popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+      launchSingleTop = true
+      restoreState = true
+    }
+  }
+
+  PrayerTimesTheme(themeMode = uiState.settings.themeMode) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val useRail = maxWidth >= 680.dp
+
+      Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+          if (!useRail) {
+            NavigationBar(
+              containerColor = MaterialTheme.colorScheme.surface,
+              tonalElevation = 2.dp,
+            ) {
+              APP_TABS.forEach { tab ->
+                val selected = currentRoute == tab.route
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = { navigateToTab(tab.route) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                      contentDescription = tab.label,
+                    )
+                  },
+                  label = { Text(tab.label) },
+                  modifier = Modifier.testTag(tab.testTag),
+                )
+              }
+            }
+          }
+        },
+      ) { innerPadding ->
+        Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+          if (useRail) {
+            NavigationRail(
+              containerColor = MaterialTheme.colorScheme.surface,
+              modifier = Modifier.fillMaxHeight(),
+            ) {
+              APP_TABS.forEach { tab ->
+                val selected = currentRoute == tab.route
+                NavigationRailItem(
+                  selected = selected,
+                  onClick = { navigateToTab(tab.route) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                      contentDescription = tab.label,
+                    )
+                  },
+                  label = { Text(tab.label) },
+                  modifier = Modifier.testTag(tab.testTag),
+                )
+              }
+            }
+          }
+
+          NavHost(
+            navController = navController,
+            startDestination = ROUTE_TODAY,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+          ) {
+            composable(ROUTE_TODAY) {
+              TodayScreen(
+                uiState = uiState,
+                onOpenLocationPicker = { showLocationPicker = true },
+                onRefreshGps = ::handleRefreshGps,
+                onTogglePersistentPanel = ::handleTogglePersistentPanel,
+                onEditPrayerAlert = ::handleOpenAlertEditor,
+                onTogglePrayerAlert = { prayer ->
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  viewModel.togglePrayerAlertEnabled(prayer)
+                },
+              )
+            }
+            composable(ROUTE_QIBLA) {
+              QiblaScreen(
+                uiState = uiState,
+                onOpenLocationPicker = { showLocationPicker = true },
+              )
+            }
+            composable(ROUTE_TASBEEH) {
+              TasbeehScreen(
+                uiState = uiState,
+                onIncrement = viewModel::incrementTasbeeh,
+                onResetCycle = viewModel::resetTasbeehCycle,
+                onSelectPhrase = viewModel::selectTasbeehPhrase,
+                onSetTarget = viewModel::setTasbeehTarget,
+                onToggleHaptic = viewModel::setTasbeehHapticEnabled,
+              )
+            }
+            composable(ROUTE_CALENDAR) {
+              CalendarScreen(
+                uiState = uiState,
+                onShiftMonth = viewModel::shiftCalendarMonth,
+                onSelectDay = viewModel::selectCalendarDay,
+                onJumpToday = viewModel::jumpCalendarToToday,
+              )
+            }
+            composable(ROUTE_SETTINGS) {
+              SettingsScreen(
+                uiState = uiState,
+                onOpenLocationPicker = { showLocationPicker = true },
+                onThemeModeChange = viewModel::setThemeMode,
+                onUse24HourChange = viewModel::setUse24HourFormat,
+                onCalculationMethodChange = viewModel::setCalculationMethod,
+                onAsrMethodChange = viewModel::setAsrMethod,
+                onHighLatMethodChange = viewModel::setHighLatitudeMethod,
+                onPersistentPanelChange = ::handleTogglePersistentPanel,
+                onEditPrayerAlert = ::handleOpenAlertEditor,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (showLocationPicker) {
+      LocationPickerSheet(
+        currentLocation = uiState.settings.location,
+        isFetchingGps = uiState.isFetchingGps,
+        onUseGpsClick = ::handleRefreshGps,
+        onSelectCity = viewModel::selectOfflineCity,
+        onSaveManualCoords = viewModel::saveManualCoordinates,
+        onDismiss = { showLocationPicker = false },
+      )
+    }
+
+    val prayerToEdit = editingPrayerAlert
+    if (prayerToEdit != null) {
+      PrayerAlertEditorSheet(
+        prayerType = prayerToEdit,
+        config = uiState.settings.alertFor(prayerToEdit),
+        previewingSound = uiState.previewingSound,
+        onConfigChanged = { updated -> viewModel.updatePrayerAlert(prayerToEdit, updated) },
+        onPreviewSound = viewModel::previewSound,
+        onStopPreview = viewModel::stopSoundPreview,
+        onSendTestNotification = { viewModel.sendTestNotification(prayerToEdit) },
+        onDismiss = { editingPrayerAlert = null },
+      )
+    }
+  }
+}
