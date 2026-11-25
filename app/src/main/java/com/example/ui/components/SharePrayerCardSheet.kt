@@ -276,10 +276,14 @@ fun SharePrayerCardSheet(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "Hadith Language (Same Hadith in All Languages)",
+              text = "Hadith Language",
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Surface(
               onClick = onRefreshHadith,
               enabled = !uiState.isRefreshingHadith,
@@ -304,6 +308,8 @@ fun SharePrayerCardSheet(
                   style = MaterialTheme.typography.labelMedium,
                   fontWeight = FontWeight.SemiBold,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  maxLines = 1,
+                  softWrap = false,
                 )
               }
             }
@@ -316,7 +322,7 @@ fun SharePrayerCardSheet(
               FilterChip(
                 selected = uiState.settings.hadithLanguage == lang,
                 onClick = { onSelectHadithLanguage(lang) },
-                label = { Text(formatHadithLanguageLabel(lang)) },
+                label = { Text(text = formatHadithLanguageLabel(lang), maxLines = 1, softWrap = false) },
                 modifier = Modifier.testTag("share_hadith_lang_${lang.code}"),
               )
             }
@@ -362,7 +368,6 @@ private fun ShareCardLivePreview(
   val sanctuaryColors = LocalSanctuaryColors.current
   val schedule = uiState.todaySchedule
   val settings = uiState.settings
-  val next = uiState.nextPrayer
   val gold = sanctuaryColors.goldAccent
 
   Surface(
@@ -494,7 +499,7 @@ private fun ShareCardLivePreview(
           }
         }
 
-        // Compact Prayer Schedule Card
+        // Compact Prayer Schedule Card (clean uniform schedule without next-salah highlight bar)
         Surface(
           shape = RoundedCornerShape(14.dp),
           color = Color.Black.copy(alpha = 0.36f),
@@ -529,7 +534,6 @@ private fun ShareCardLivePreview(
 
             PrayerType.entries.forEachIndexed { idx, prayer ->
               val isFridayJumuah = (uiState.isFriday || includeJummahBanner) && prayer == PrayerType.DHUHR
-              val isNext = next != null && !next.isTomorrow && next.prayerType == prayer
               val timeStr =
                 schedule?.let {
                   PrayerTimeCalculator.formatMinutes(it.minutesFor(prayer), settings.use24HourFormat)
@@ -553,7 +557,7 @@ private fun ShareCardLivePreview(
                 val prayerLabel =
                   buildAnnotatedString {
                     append(if (isFridayJumuah) "Jumu'ah" else prayer.displayName)
-                    append(" ")
+                    append("  ")
                     withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 13.sp)) {
                       append(if (isFridayJumuah) "الجمعة" else prayer.arabicName)
                     }
@@ -561,8 +565,8 @@ private fun ShareCardLivePreview(
                 Text(
                   text = prayerLabel,
                   style = MaterialTheme.typography.bodySmall,
-                  fontWeight = if (isNext || isFridayJumuah) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isNext || isFridayJumuah) gold else Color.White,
+                  fontWeight = FontWeight.Medium,
+                  color = Color.White,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1.3f),
@@ -571,7 +575,7 @@ private fun ShareCardLivePreview(
                   text = timeStr,
                   style = TabularTimeStyle.copy(fontSize = 12.sp),
                   fontWeight = FontWeight.SemiBold,
-                  color = if (isNext) gold else Color.White,
+                  color = Color.White,
                   textAlign = TextAlign.End,
                   modifier = Modifier.weight(1f),
                 )
@@ -610,7 +614,7 @@ private fun ShareCardLivePreview(
               ) {
                 val jumuahLabel =
                   buildAnnotatedString {
-                    append("Jumu'ah ")
+                    append("Jumu'ah  ")
                     withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 13.sp)) {
                       append("الجمعة")
                     }
@@ -652,9 +656,9 @@ private fun ShareCardLivePreview(
           val hadithFont = fontFamilyForHadith(hadith.language)
           val hadithLineHeight =
             when (hadith.language) {
-              HadithLanguage.URDU -> 25.sp
-              HadithLanguage.ARABIC -> 22.sp
-              else -> 17.sp
+              HadithLanguage.URDU -> 26.sp
+              HadithLanguage.ARABIC -> 23.sp
+              else -> 18.sp
             }
           Surface(
             shape = RoundedCornerShape(12.dp),
@@ -663,49 +667,75 @@ private fun ShareCardLivePreview(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column(
-              modifier = Modifier.padding(10.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Text(
-                text = hadith.language.sectionTitle,
-                style =
-                  MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
-                    fontSize = if (isRtl) 12.sp else 10.sp,
-                    lineHeight = if (hadith.language == HadithLanguage.URDU) 22.sp else 16.sp,
-                  ),
-                fontWeight = FontWeight.Bold,
-                color = gold,
-                textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
+              Row(
                 modifier = Modifier.fillMaxWidth(),
-              )
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                if (isRtl) {
+                  Text(
+                    text = hadith.reference,
+                    style =
+                      MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 20.sp,
+                      ),
+                    color = Color.White.copy(alpha = 0.78f),
+                  )
+                  Text(
+                    text = hadith.language.sectionTitle,
+                    style =
+                      MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 22.sp,
+                      ),
+                    fontWeight = FontWeight.Bold,
+                    color = gold,
+                  )
+                } else {
+                  Text(
+                    text = hadith.language.sectionTitle,
+                    style =
+                      MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
+                        fontSize = 10.sp,
+                        lineHeight = 16.sp,
+                      ),
+                    fontWeight = FontWeight.Bold,
+                    color = gold,
+                  )
+                  Text(
+                    text = hadith.reference,
+                    style =
+                      MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
+                        fontSize = 10.sp,
+                        lineHeight = 15.sp,
+                      ),
+                    color = Color.White.copy(alpha = 0.78f),
+                  )
+                }
+              }
               Text(
                 text = if (isRtl) hadith.text else "“${hadith.text}”",
                 style =
                   MaterialTheme.typography.bodySmall.copy(
                     fontFamily = hadithFont ?: MaterialTheme.typography.bodySmall.fontFamily,
-                    fontSize = if (isRtl) 14.sp else 12.sp,
+                    fontSize = if (isRtl) 13.sp else 12.sp,
                     lineHeight = hadithLineHeight,
                     fontStyle =
                       if (isRtl || hadith.language == HadithLanguage.HINDI) FontStyle.Normal
                       else FontStyle.Italic,
                   ),
-                color = Color.White.copy(alpha = 0.92f),
+                color = Color.White.copy(alpha = 0.94f),
                 textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-              )
-              Text(
-                text = "— ${hadith.reference}",
-                style =
-                  MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
-                    fontSize = if (isRtl) 11.sp else 10.sp,
-                    lineHeight = if (hadith.language == HadithLanguage.URDU) 20.sp else 15.sp,
-                  ),
-                color = Color.White.copy(alpha = 0.72f),
-                textAlign = if (isRtl) TextAlign.Start else TextAlign.End,
                 modifier = Modifier.fillMaxWidth(),
               )
             }

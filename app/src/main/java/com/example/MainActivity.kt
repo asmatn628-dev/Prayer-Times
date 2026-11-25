@@ -296,6 +296,8 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
               QiblaScreen(
                 uiState = uiState,
                 onOpenLocationPicker = { showLocationPicker = true },
+                onSelectSensorMode = viewModel::setCompassSensorMode,
+                onRecalibrateCompass = viewModel::recalibrateCompass,
               )
             }
             composable(ROUTE_TASBEEH) {

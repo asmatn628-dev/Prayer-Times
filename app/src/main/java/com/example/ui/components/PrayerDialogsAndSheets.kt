@@ -486,7 +486,8 @@ fun JamatEditorSheet(
   customTitle: String? = null,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val quickOffsets = listOf(0, 5, 10, 15, 20, 30, 45)
+  val quickOffsets = listOf(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60)
+  val minutePresets = listOf(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55)
   val displayTitle = customTitle ?: "${prayerType.displayName} Jamat"
 
   val previewTime =
@@ -496,7 +497,10 @@ fun JamatEditorSheet(
         use24HourFormat,
       )
     } else {
-      "--:--"
+      PrayerTimeCalculator.formatMinutes(
+        (config.fixedHour * 60 + config.fixedMinute).toDouble(),
+        use24HourFormat,
+      )
     }
 
   ModalBottomSheet(
@@ -515,7 +519,7 @@ fun JamatEditorSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
           Text(
             text = displayTitle,
             style = MaterialTheme.typography.headlineMedium,
@@ -535,7 +539,9 @@ fun JamatEditorSheet(
             text = previewTime,
             style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
           )
         }
       }
@@ -546,7 +552,7 @@ fun JamatEditorSheet(
         FilterChip(
           selected = !config.useFixedTime,
           onClick = { onConfigChanged(config.copy(useFixedTime = false)) },
-          label = { Text("After Start (+min)") },
+          label = { Text("After Start (+min)", maxLines = 1, softWrap = false) },
           modifier = Modifier.testTag("jamat_mode_relative"),
         )
         FilterChip(
@@ -565,12 +571,12 @@ fun JamatEditorSheet(
               )
             )
           },
-          label = { Text("Fixed Mosque Time") },
+          label = { Text("Fixed Mosque Time", maxLines = 1, softWrap = false) },
           modifier = Modifier.testTag("jamat_mode_fixed"),
         )
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
       if (!config.useFixedTime) {
         Surface(
@@ -579,108 +585,188 @@ fun JamatEditorSheet(
           tonalElevation = 1.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Row(
+          Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            OutlinedIconButton(
-              onClick = {
-                onConfigChanged(config.copy(offsetMinutes = (config.offsetMinutes - 1).coerceAtLeast(0)))
-              },
-              modifier = Modifier.size(48.dp).testTag("jamat_offset_minus"),
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(imageVector = Icons.Filled.Remove, contentDescription = "Decrease minutes")
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Text(
-                text = if (config.offsetMinutes == 0) "Exact" else "+${config.offsetMinutes} min",
-                style = TabularTimeStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-              )
-              Text(
-                text = "after ${prayerType.displayName} start",
-                style = MaterialTheme.typography.bodySmall,
+                text = "Select delay after ${prayerType.displayName} begins",
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+              Text(
+                text = if (config.offsetMinutes == 0) "Exact" else "+${config.offsetMinutes} min",
+                style = TabularTimeStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+              )
             }
 
-            OutlinedIconButton(
-              onClick = {
-                onConfigChanged(config.copy(offsetMinutes = (config.offsetMinutes + 1).coerceAtMost(120)))
-              },
-              modifier = Modifier.size(48.dp).testTag("jamat_offset_plus"),
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(imageVector = Icons.Filled.Add, contentDescription = "Increase minutes")
+              quickOffsets.forEach { mins ->
+                FilterChip(
+                  selected = config.offsetMinutes == mins,
+                  onClick = { onConfigChanged(config.copy(offsetMinutes = mins)) },
+                  label = {
+                    Text(
+                      text = if (mins == 0) "Exact" else "+${mins}m",
+                      maxLines = 1,
+                      softWrap = false,
+                    )
+                  },
+                  modifier = Modifier.testTag("jamat_preset_$mins"),
+                )
+              }
             }
-          }
-        }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          quickOffsets.forEach { mins ->
-            FilterChip(
-              selected = config.offsetMinutes == mins,
-              onClick = { onConfigChanged(config.copy(offsetMinutes = mins)) },
-              label = { Text(if (mins == 0) "Exact" else "+${mins}m") },
-              modifier = Modifier.testTag("jamat_preset_$mins"),
+            androidx.compose.material3.Slider(
+              value = config.offsetMinutes.toFloat().coerceIn(0f, 60f),
+              onValueChange = {
+                onConfigChanged(config.copy(offsetMinutes = it.toInt()))
+              },
+              valueRange = 0f..60f,
+              modifier = Modifier.fillMaxWidth().testTag("jamat_offset_slider"),
             )
           }
         }
       } else {
+        val isPm = config.fixedHour >= 12
+        val selectedHour12 =
+          when {
+            config.fixedHour == 0 -> 12
+            config.fixedHour > 12 -> config.fixedHour - 12
+            else -> config.fixedHour
+          }
+
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
           tonalElevation = 1.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Row(
+          Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text("Hour", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              Spacer(modifier = Modifier.height(6.dp))
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedIconButton(
-                  onClick = { onConfigChanged(config.copy(fixedHour = (config.fixedHour + 23) % 24)) },
-                  modifier = Modifier.size(48.dp),
-                ) { Icon(Icons.Filled.Remove, contentDescription = "Previous hour") }
-                Text(
-                  text = String.format(Locale.US, "%02d", config.fixedHour),
-                  style = TabularTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                  modifier = Modifier.padding(horizontal = 10.dp),
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Select Hour",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                  selected = !isPm,
+                  onClick = {
+                    if (isPm) {
+                      onConfigChanged(config.copy(fixedHour = (config.fixedHour - 12).coerceAtLeast(0)))
+                    }
+                  },
+                  label = { Text("AM", maxLines = 1, softWrap = false) },
+                  modifier = Modifier.testTag("jamat_fixed_am"),
                 )
-                OutlinedIconButton(
-                  onClick = { onConfigChanged(config.copy(fixedHour = (config.fixedHour + 1) % 24)) },
-                  modifier = Modifier.size(48.dp),
-                ) { Icon(Icons.Filled.Add, contentDescription = "Next hour") }
+                FilterChip(
+                  selected = isPm,
+                  onClick = {
+                    if (!isPm) {
+                      onConfigChanged(config.copy(fixedHour = (config.fixedHour + 12).coerceAtMost(23)))
+                    }
+                  },
+                  label = { Text("PM", maxLines = 1, softWrap = false) },
+                  modifier = Modifier.testTag("jamat_fixed_pm"),
+                )
               }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text("Minute", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              Spacer(modifier = Modifier.height(6.dp))
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedIconButton(
-                  onClick = { onConfigChanged(config.copy(fixedMinute = (config.fixedMinute + 59) % 60)) },
-                  modifier = Modifier.size(48.dp),
-                ) { Icon(Icons.Filled.Remove, contentDescription = "Previous minute") }
-                Text(
-                  text = String.format(Locale.US, "%02d", config.fixedMinute),
-                  style = TabularTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                  modifier = Modifier.padding(horizontal = 10.dp),
+            Spacer(modifier = Modifier.height(6.dp))
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              (1..12).forEach { h12 ->
+                val isSelected = selectedHour12 == h12
+                FilterChip(
+                  selected = isSelected,
+                  onClick = {
+                    val newHour24 =
+                      when {
+                        isPm && h12 < 12 -> h12 + 12
+                        !isPm && h12 == 12 -> 0
+                        else -> h12
+                      }
+                    onConfigChanged(config.copy(fixedHour = newHour24))
+                  },
+                  label = {
+                    Text(
+                      text = h12.toString(),
+                      style = TabularTimeStyle.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
+                      maxLines = 1,
+                      softWrap = false,
+                    )
+                  },
+                  modifier = Modifier.testTag("jamat_hour_$h12"),
                 )
-                OutlinedIconButton(
-                  onClick = { onConfigChanged(config.copy(fixedMinute = (config.fixedMinute + 1) % 60)) },
-                  modifier = Modifier.size(48.dp),
-                ) { Icon(Icons.Filled.Add, contentDescription = "Next minute") }
+              }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Select Minute",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text = String.format(Locale.US, ":%02d", config.fixedMinute),
+                style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              minutePresets.forEach { minVal ->
+                val isSelected = config.fixedMinute == minVal
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { onConfigChanged(config.copy(fixedMinute = minVal)) },
+                  label = {
+                    Text(
+                      text = String.format(Locale.US, ":%02d", minVal),
+                      style = TabularTimeStyle.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
+                      maxLines = 1,
+                      softWrap = false,
+                    )
+                  },
+                  modifier = Modifier.testTag("jamat_min_$minVal"),
+                )
               }
             }
           }

@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.times.prayr"
+    applicationId = "com.timing.prayer"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

@@ -10,10 +10,26 @@ import android.os.SystemClock
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+
+enum class CompassSensorMode(val displayName: String, val subtitle: String) {
+  SMART_AUTO(
+    displayName = "Smart Auto (Anti-Drift)",
+    subtitle = "Cross-checks gyroscope fusion against raw magnetometer and auto-corrects drift",
+  ),
+  PURE_MAGNETOMETER(
+    displayName = "Direct Magnetometer",
+    subtitle = "Uses tilt-compensated accelerometer + magnetometer only (ignores gyroscope drift)",
+  ),
+}
 
 data class CompassReading(
   val trueNorthAzimuthDeg: Float = 0f,
@@ -21,17 +37,57 @@ data class CompassReading(
   val rollDeg: Float = 0f,
   val declinationDeg: Float = 0f,
   val accuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE,
+  val rawSensorAccuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE,
+  val magneticFieldUt: Float = 0f,
+  val expectedFieldUt: Float = 45f,
+  val estimatedErrorDeg: Float = 25f,
+  val hasMagneticInterference: Boolean = false,
+  val hasGyroDrift: Boolean = false,
+  val sensorMode: CompassSensorMode = CompassSensorMode.SMART_AUTO,
+  val sensorSourceLabel: String = "Calibrating...",
   val hasCompassSensor: Boolean = true,
 ) {
   val isLevel: Boolean
     get() = abs(pitchDeg) <= 18f && abs(rollDeg) <= 18f
+
+  val statusLabel: String
+    get() =
+      when {
+        !hasCompassSensor -> "No Sensor"
+        hasMagneticInterference -> "Interference"
+        accuracy == SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> "High (±${estimatedErrorDeg.toInt().coerceAtLeast(2)}°)"
+        accuracy == SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM ->
+          if (!isLevel) "Medium · Tilt" else "Medium (±${estimatedErrorDeg.toInt().coerceAtLeast(6)}°)"
+        accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW -> "Low · Calibrate"
+        else -> "Calibrate"
+      }
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class QiblaCompassSensor(private val context: Context) {
-  fun observeCompass(latitude: Double, longitude: Double): Flow<CompassReading> = callbackFlow {
+  private val modeFlow = MutableStateFlow(CompassSensorMode.SMART_AUTO)
+  private val resetNonceFlow = MutableStateFlow(0)
+
+  fun setSensorMode(mode: CompassSensorMode) {
+    modeFlow.value = mode
+  }
+
+  fun recalibrateAndResetFilter() {
+    resetNonceFlow.value += 1
+  }
+
+  fun observeCompass(latitude: Double, longitude: Double): Flow<CompassReading> =
+    combine(modeFlow, resetNonceFlow) { mode, nonce -> mode to nonce }
+      .flatMapLatest { (mode, _) -> observeCompassInternal(latitude, longitude, mode) }
+
+  private fun observeCompassInternal(
+    latitude: Double,
+    longitude: Double,
+    sensorMode: CompassSensorMode,
+  ): Flow<CompassReading> = callbackFlow {
     val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     if (sensorManager == null) {
-      trySend(CompassReading(hasCompassSensor = false))
+      trySend(CompassReading(hasCompassSensor = false, sensorMode = sensorMode))
       close()
       return@callbackFlow
     }
@@ -49,34 +105,61 @@ class QiblaCompassSensor(private val context: Context) {
         System.currentTimeMillis(),
       )
     val declination = geomagneticField.declination
+    // GeomagneticField.fieldStrength is in nanoteslas (nT); convert to microteslas (µT)
+    val expectedFieldUt = (geomagneticField.fieldStrength / 1000f).coerceIn(22f, 70f)
 
     val hasVector = rotationSensor != null || geomagRotationSensor != null
     val hasClassicPair = accelSensor != null && magnetSensor != null
     if (!hasVector && !hasClassicPair) {
-      trySend(CompassReading(hasCompassSensor = false, declinationDeg = declination))
+      trySend(
+        CompassReading(
+          hasCompassSensor = false,
+          declinationDeg = declination,
+          expectedFieldUt = expectedFieldUt,
+          sensorMode = sensorMode,
+        )
+      )
       awaitClose {}
       return@callbackFlow
     }
 
-    // Emit immediate initial reading so downstream combines never block waiting for first sensor tick
+    // Start with LOW/Calibrating accuracy until actual magnetometer readings verify field stability
     trySend(
       CompassReading(
         trueNorthAzimuthDeg = 0f,
         declinationDeg = declination,
-        accuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM,
+        accuracy = SensorManager.SENSOR_STATUS_ACCURACY_LOW,
+        rawSensorAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_LOW,
+        expectedFieldUt = expectedFieldUt,
+        sensorMode = sensorMode,
         hasCompassSensor = true,
       )
     )
 
-    val rotationMatrix = FloatArray(9)
+    val fusedMatrix = FloatArray(9)
+    val classicMatrix = FloatArray(9)
     val remappedMatrix = FloatArray(9)
-    val levelOrientation = FloatArray(3)
-    val headingOrientation = FloatArray(3)
+    val orientation = FloatArray(3)
+    val remappedOrientation = FloatArray(3)
     val gravity = FloatArray(3)
     val geomagnetic = FloatArray(3)
+
     var hasGravity = false
     var hasMagnetic = false
-    var currentAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+    // Track hardware magnetometer accuracy separately from TYPE_ROTATION_VECTOR (which falsely reports HIGH from gyro)
+    var magSensorAccuracy =
+      if (magnetSensor != null || geomagRotationSensor != null) {
+        SensorManager.SENSOR_STATUS_ACCURACY_LOW
+      } else {
+        SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+      }
+    var rotationVectorHeadingErrorDeg = -1f
+    var measuredFieldUt = 0f
+
+    var latestFusedAzimuthDeg: Float? = null
+    var latestClassicAzimuthDeg: Float? = null
+    var latestPitchDeg = 0f
+    var latestRollDeg = 0f
     var lastRotationVectorMs = -10_000L
     var lastGeomagVectorMs = -10_000L
 
@@ -84,53 +167,154 @@ class QiblaCompassSensor(private val context: Context) {
     var smoothedCos = 1.0
     var smoothedPitch = 0f
     var smoothedRoll = 0f
-    var lastAzimuthDeg = 0f
+    var smoothedJitterDeg = 6f
+    var lastRawTrueAzimuthDeg = 0f
     var initialized = false
 
-    fun emitFromRotationMatrix(accuracy: Int) {
-      SensorManager.getOrientation(rotationMatrix, levelOrientation)
-      val rawPitchRad = levelOrientation[1]
-      val rawRollRad = levelOrientation[2]
+    fun angularDistanceDeg(a: Float, b: Float): Float {
+      val diff = (((a - b) % 360f) + 540f) % 360f - 180f
+      return abs(diff)
+    }
+
+    fun extractAzimuthAndTilt(matrix: FloatArray): Triple<Float, Float, Float> {
+      SensorManager.getOrientation(matrix, orientation)
+      val rawPitchRad = orientation[1]
+      val rawRollRad = orientation[2]
 
       // Prevent gimbal lock when device is held upright toward the user
-      val useRemapped = abs(rotationMatrix[7]) > 0.72f
+      val useRemapped = abs(matrix[7]) > 0.72f
       val azimuthRad =
         if (useRemapped &&
           SensorManager.remapCoordinateSystem(
-            rotationMatrix,
+            matrix,
             SensorManager.AXIS_X,
             SensorManager.AXIS_Z,
             remappedMatrix,
           )
         ) {
-          SensorManager.getOrientation(remappedMatrix, headingOrientation)
-          headingOrientation[0]
+          SensorManager.getOrientation(remappedMatrix, remappedOrientation)
+          remappedOrientation[0]
         } else {
-          levelOrientation[0]
+          orientation[0]
         }
 
-      val magneticAzimuthDeg = Math.toDegrees(azimuthRad.toDouble()).toFloat()
-      val trueAzimuth = ((magneticAzimuthDeg + declination) % 360f + 360f) % 360f
+      val magAzimuthDeg = ((Math.toDegrees(azimuthRad.toDouble()).toFloat() % 360f) + 360f) % 360f
+      val pitchDeg = Math.toDegrees(rawPitchRad.toDouble()).toFloat()
+      val rollDeg = Math.toDegrees(rawRollRad.toDouble()).toFloat()
+      return Triple(magAzimuthDeg, pitchDeg, rollDeg)
+    }
+
+    fun computeAndEmit() {
+      val classicAz = latestClassicAzimuthDeg
+      val fusedAz = latestFusedAzimuthDeg
+
+      // Determine magnetic interference by comparing live µT field magnitude to Earth's expected WMM field at user location
+      val fieldDiffUt = if (measuredFieldUt > 0.1f) abs(measuredFieldUt - expectedFieldUt) else 0f
+      val hasInterference =
+        measuredFieldUt > 0.1f &&
+          (fieldDiffUt > 15f || measuredFieldUt < 20f || measuredFieldUt > 76f)
+      val moderateFieldAnomaly =
+        measuredFieldUt > 0.1f && (fieldDiffUt > 8.5f || measuredFieldUt < 24f || measuredFieldUt > 68f)
+
+      // Detect gyroscope fusion drift: when rotation vector disagrees with tilt-compensated magnetometer by > 13° while magnetic field is clean
+      val gyroMagDiscrepancyDeg =
+        if (fusedAz != null && classicAz != null) {
+          angularDistanceDeg(fusedAz, classicAz)
+        } else {
+          0f
+        }
+      val hasGyroDrift =
+        fusedAz != null &&
+          classicAz != null &&
+          !hasInterference &&
+          gyroMagDiscrepancyDeg > 13f
+
+      // Choose best magnetic azimuth source
+      val (chosenMagAzimuthDeg, sourceLabel) =
+        when {
+          sensorMode == CompassSensorMode.PURE_MAGNETOMETER && classicAz != null ->
+            classicAz to "Direct Magnetometer"
+          hasGyroDrift && classicAz != null ->
+            classicAz to "Auto-Corrected Magnetometer (Gyro Drift Rejected)"
+          fusedAz != null ->
+            fusedAz to "Fused 9-Axis Sensor"
+          classicAz != null ->
+            classicAz to "Tilt-Compensated Magnetometer"
+          else -> return
+        }
+
+      val trueAzimuth = ((chosenMagAzimuthDeg + declination) % 360f + 360f) % 360f
       val rad = Math.toRadians(trueAzimuth.toDouble())
-      val rawPitchDeg = Math.toDegrees(rawPitchRad.toDouble()).toFloat()
-      val rawRollDeg = Math.toDegrees(rawRollRad.toDouble()).toFloat()
 
       if (!initialized) {
         smoothedSin = sin(rad)
         smoothedCos = cos(rad)
-        smoothedPitch = rawPitchDeg
-        smoothedRoll = rawRollDeg
+        smoothedPitch = latestPitchDeg
+        smoothedRoll = latestRollDeg
+        lastRawTrueAzimuthDeg = trueAzimuth
+        smoothedJitterDeg = 3f
         initialized = true
       } else {
-        val alpha = 0.25
+        val stepDelta = angularDistanceDeg(trueAzimuth, lastRawTrueAzimuthDeg)
+        lastRawTrueAzimuthDeg = trueAzimuth
+        smoothedJitterDeg = smoothedJitterDeg * 0.85f + stepDelta.coerceAtMost(35f) * 0.15f
+
+        val alpha = if (sensorMode == CompassSensorMode.PURE_MAGNETOMETER) 0.18 else 0.24
         smoothedSin = smoothedSin * (1.0 - alpha) + sin(rad) * alpha
         smoothedCos = smoothedCos * (1.0 - alpha) + cos(rad) * alpha
-        smoothedPitch = smoothedPitch * 0.78f + rawPitchDeg * 0.22f
-        smoothedRoll = smoothedRoll * 0.78f + rawRollDeg * 0.22f
+        smoothedPitch = smoothedPitch * 0.78f + latestPitchDeg * 0.22f
+        smoothedRoll = smoothedRoll * 0.78f + latestRollDeg * 0.22f
       }
+
       val smoothedDeg =
         ((Math.toDegrees(atan2(smoothedSin, smoothedCos)).toFloat() % 360f) + 360f) % 360f
-      lastAzimuthDeg = smoothedDeg
+
+      val isCurrentlyLevel = abs(smoothedPitch) <= 18f && abs(smoothedRoll) <= 18f
+
+      // Estimate true heading uncertainty in degrees from all physical indicators
+      val baseSensorErr =
+        when (magSensorAccuracy) {
+          SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> 3.5f
+          SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> 9f
+          SensorManager.SENSOR_STATUS_ACCURACY_LOW -> 20f
+          else -> 30f
+        }
+      val vectorReportedErr =
+        if (rotationVectorHeadingErrorDeg > 0f) rotationVectorHeadingErrorDeg else baseSensorErr
+      val anomalyPenalty = if (hasInterference) 22f else if (moderateFieldAnomaly) 9f else 0f
+      val driftPenalty =
+        if (sensorMode == CompassSensorMode.SMART_AUTO && gyroMagDiscrepancyDeg > 8f) {
+          (gyroMagDiscrepancyDeg * 0.45f).coerceAtMost(15f)
+        } else {
+          0f
+        }
+      val tiltPenalty = if (!isCurrentlyLevel) 6f else 0f
+      val estimatedErrorDeg =
+        (max(baseSensorErr, vectorReportedErr * 0.6f) +
+            anomalyPenalty +
+            driftPenalty +
+            tiltPenalty +
+            smoothedJitterDeg * 0.8f)
+          .coerceIn(2f, 45f)
+
+      // Strict multi-factor effective accuracy: never report HIGH unless hardware, field strength, jitter, and tilt are all verified
+      val effectiveAccuracy =
+        when {
+          hasInterference ||
+            magSensorAccuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
+            magSensorAccuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW ||
+            estimatedErrorDeg >= 18f ->
+            SensorManager.SENSOR_STATUS_ACCURACY_LOW
+          moderateFieldAnomaly ||
+            hasGyroDrift ||
+            !isCurrentlyLevel ||
+            magSensorAccuracy == SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM ||
+            estimatedErrorDeg > 8.5f ||
+            smoothedJitterDeg > 4.0f ->
+            SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+          else ->
+            SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+        }
 
       trySend(
         CompassReading(
@@ -138,7 +322,15 @@ class QiblaCompassSensor(private val context: Context) {
           pitchDeg = smoothedPitch,
           rollDeg = smoothedRoll,
           declinationDeg = declination,
-          accuracy = accuracy,
+          accuracy = effectiveAccuracy,
+          rawSensorAccuracy = magSensorAccuracy,
+          magneticFieldUt = measuredFieldUt,
+          expectedFieldUt = expectedFieldUt,
+          estimatedErrorDeg = estimatedErrorDeg,
+          hasMagneticInterference = hasInterference,
+          hasGyroDrift = hasGyroDrift,
+          sensorMode = sensorMode,
+          sensorSourceLabel = sourceLabel,
           hasCompassSensor = true,
         )
       )
@@ -149,39 +341,18 @@ class QiblaCompassSensor(private val context: Context) {
         override fun onSensorChanged(event: SensorEvent) {
           val nowMs = SystemClock.elapsedRealtime()
           when (event.sensor.type) {
-            Sensor.TYPE_ROTATION_VECTOR -> {
-              lastRotationVectorMs = nowMs
-              SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-              emitFromRotationMatrix(currentAccuracy)
-            }
-            Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
-              lastGeomagVectorMs = nowMs
-              if (nowMs - lastRotationVectorMs > 500L) {
-                SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                emitFromRotationMatrix(currentAccuracy)
-              }
-            }
-            Sensor.TYPE_ACCELEROMETER -> {
-              val alpha = 0.28f
-              if (!hasGravity) {
-                System.arraycopy(event.values, 0, gravity, 0, 3)
-                hasGravity = true
-              } else {
-                for (i in 0..2) {
-                  gravity[i] = gravity[i] + alpha * (event.values[i] - gravity[i])
-                }
-              }
-              if (
-                hasMagnetic &&
-                  nowMs - lastRotationVectorMs > 500L &&
-                  nowMs - lastGeomagVectorMs > 500L &&
-                  SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)
-              ) {
-                emitFromRotationMatrix(currentAccuracy)
-              }
-            }
             Sensor.TYPE_MAGNETIC_FIELD -> {
-              val alpha = 0.28f
+              if (event.accuracy != SensorManager.SENSOR_STATUS_NO_CONTACT) {
+                magSensorAccuracy = event.accuracy
+              }
+              val bx = event.values[0]
+              val by = event.values[1]
+              val bz = event.values[2]
+              val rawUt = sqrt(bx * bx + by * by + bz * bz)
+              measuredFieldUt =
+                if (measuredFieldUt <= 0.1f) rawUt else measuredFieldUt * 0.82f + rawUt * 0.18f
+
+              val alpha = 0.25f
               if (!hasMagnetic) {
                 System.arraycopy(event.values, 0, geomagnetic, 0, 3)
                 hasMagnetic = true
@@ -192,11 +363,77 @@ class QiblaCompassSensor(private val context: Context) {
               }
               if (
                 hasGravity &&
-                  nowMs - lastRotationVectorMs > 500L &&
-                  nowMs - lastGeomagVectorMs > 500L &&
-                  SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)
+                  SensorManager.getRotationMatrix(classicMatrix, null, gravity, geomagnetic)
               ) {
-                emitFromRotationMatrix(currentAccuracy)
+                val (az, pitch, roll) = extractAzimuthAndTilt(classicMatrix)
+                latestClassicAzimuthDeg = az
+                if (
+                  sensorMode == CompassSensorMode.PURE_MAGNETOMETER ||
+                    (nowMs - lastRotationVectorMs > 400L && nowMs - lastGeomagVectorMs > 400L)
+                ) {
+                  latestPitchDeg = pitch
+                  latestRollDeg = roll
+                }
+                computeAndEmit()
+              }
+            }
+
+            Sensor.TYPE_ACCELEROMETER -> {
+              val alpha = 0.25f
+              if (!hasGravity) {
+                System.arraycopy(event.values, 0, gravity, 0, 3)
+                hasGravity = true
+              } else {
+                for (i in 0..2) {
+                  gravity[i] = gravity[i] + alpha * (event.values[i] - gravity[i])
+                }
+              }
+              if (
+                hasMagnetic &&
+                  SensorManager.getRotationMatrix(classicMatrix, null, gravity, geomagnetic)
+              ) {
+                val (az, pitch, roll) = extractAzimuthAndTilt(classicMatrix)
+                latestClassicAzimuthDeg = az
+                if (
+                  sensorMode == CompassSensorMode.PURE_MAGNETOMETER ||
+                    (nowMs - lastRotationVectorMs > 400L && nowMs - lastGeomagVectorMs > 400L)
+                ) {
+                  latestPitchDeg = pitch
+                  latestRollDeg = roll
+                  computeAndEmit()
+                }
+              }
+            }
+
+            Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
+              lastGeomagVectorMs = nowMs
+              if (magnetSensor == null && event.accuracy != SensorManager.SENSOR_STATUS_NO_CONTACT) {
+                magSensorAccuracy = event.accuracy
+              }
+              if (nowMs - lastRotationVectorMs > 400L) {
+                SensorManager.getRotationMatrixFromVector(fusedMatrix, event.values)
+                val (az, pitch, roll) = extractAzimuthAndTilt(fusedMatrix)
+                latestFusedAzimuthDeg = az
+                latestPitchDeg = pitch
+                latestRollDeg = roll
+                computeAndEmit()
+              }
+            }
+
+            Sensor.TYPE_ROTATION_VECTOR -> {
+              lastRotationVectorMs = nowMs
+              // event.values[4] holds estimated heading accuracy in radians on Android API 18+
+              if (event.values.size >= 5 && event.values[4] > 0f) {
+                rotationVectorHeadingErrorDeg =
+                  Math.toDegrees(event.values[4].toDouble()).toFloat()
+              }
+              SensorManager.getRotationMatrixFromVector(fusedMatrix, event.values)
+              val (az, pitch, roll) = extractAzimuthAndTilt(fusedMatrix)
+              latestFusedAzimuthDeg = az
+              if (sensorMode != CompassSensorMode.PURE_MAGNETOMETER) {
+                latestPitchDeg = pitch
+                latestRollDeg = roll
+                computeAndEmit()
               }
             }
           }
@@ -204,37 +441,29 @@ class QiblaCompassSensor(private val context: Context) {
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
           if (sensor == null) return
+          // Only trust accuracy callbacks from actual magnetometer sensors, NEVER from TYPE_ROTATION_VECTOR
           if (
-            sensor.type == Sensor.TYPE_ROTATION_VECTOR ||
-              sensor.type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
-              sensor.type == Sensor.TYPE_MAGNETIC_FIELD
+            sensor.type == Sensor.TYPE_MAGNETIC_FIELD ||
+              (magnetSensor == null && sensor.type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
           ) {
-            currentAccuracy = accuracy
+            magSensorAccuracy = accuracy
             if (initialized) {
-              trySend(
-                CompassReading(
-                  trueNorthAzimuthDeg = lastAzimuthDeg,
-                  pitchDeg = smoothedPitch,
-                  rollDeg = smoothedRoll,
-                  declinationDeg = declination,
-                  accuracy = currentAccuracy,
-                  hasCompassSensor = true,
-                )
-              )
+              computeAndEmit()
             }
           }
         }
       }
 
-    // Register all available sources so virtual rotation vector stalls fall back seamlessly to accel+mag
     if (rotationSensor != null) {
       sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
     }
     if (geomagRotationSensor != null) {
       sensorManager.registerListener(listener, geomagRotationSensor, SensorManager.SENSOR_DELAY_GAME)
     }
-    if (accelSensor != null && magnetSensor != null) {
+    if (accelSensor != null) {
       sensorManager.registerListener(listener, accelSensor, SensorManager.SENSOR_DELAY_GAME)
+    }
+    if (magnetSensor != null) {
       sensorManager.registerListener(listener, magnetSensor, SensorManager.SENSOR_DELAY_GAME)
     }
 

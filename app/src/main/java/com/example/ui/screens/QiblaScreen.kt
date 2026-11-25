@@ -83,6 +83,8 @@ import kotlin.math.sin
 fun QiblaScreen(
   uiState: PrayerUiState,
   onOpenLocationPicker: () -> Unit,
+  onSelectSensorMode: (com.example.sensor.CompassSensorMode) -> Unit = {},
+  onRecalibrateCompass: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val qiblaBearing = uiState.qiblaBearingDeg.toFloat()
@@ -115,7 +117,7 @@ fun QiblaScreen(
       0f
     }
   val rawDiff = if (compass.hasCompassSensor) abs(signedDelta) else 999f
-  val isAligned = compass.hasCompassSensor && rawDiff <= 4f
+  val isAligned = compass.hasCompassSensor && rawDiff <= 4f && !compass.hasMagneticInterference
 
   val alignmentGlow by
     animateFloatAsState(
@@ -170,13 +172,7 @@ fun QiblaScreen(
       String.format(Locale.US, "%s%.1f° %s", sign, abs(compass.declinationDeg), hemi)
     }
 
-  val accuracyLabel =
-    when (compass.accuracy) {
-      SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> "High"
-      SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> "Medium"
-      SensorManager.SENSOR_STATUS_ACCURACY_LOW -> "Low"
-      else -> if (compass.hasCompassSensor) "Calibrate" else "No Sensor"
-    }
+  val accuracyLabel = compass.statusLabel
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -289,7 +285,36 @@ fun QiblaScreen(
             }
           }
 
-          if (compass.hasCompassSensor && !compass.isLevel) {
+          if (compass.hasCompassSensor && compass.hasMagneticInterference) {
+            Surface(
+              onClick = { showCalibrationDialog = true },
+              shape = RoundedCornerShape(50),
+              color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Info,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onErrorContainer,
+                  modifier = Modifier.size(13.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text =
+                    String.format(
+                      Locale.US,
+                      "Magnetic interference (%.0f µT) · Move away from metal/case",
+                      compass.magneticFieldUt,
+                    ),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+              }
+            }
+          } else if (compass.hasCompassSensor && !compass.isLevel) {
             Surface(
               shape = RoundedCornerShape(50),
               color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
@@ -633,15 +658,35 @@ fun QiblaScreen(
             onClick = { showCalibrationDialog = true },
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border =
+              BorderStroke(
+                1.dp,
+                if (compass.hasMagneticInterference) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.outlineVariant,
+              ),
             modifier = Modifier.weight(1f).testTag("qibla_calibration_card"),
           ) {
             Column(modifier = Modifier.padding(16.dp)) {
-              Text(
-                text = "Compass Accuracy",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "Compass Accuracy",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (compass.magneticFieldUt > 0.1f) {
+                  Text(
+                    text = String.format(Locale.US, "%.0f µT", compass.magneticFieldUt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color =
+                      if (compass.hasMagneticInterference) MaterialTheme.colorScheme.error
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
               Spacer(modifier = Modifier.height(6.dp))
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -649,9 +694,12 @@ fun QiblaScreen(
                     Modifier.size(8.dp)
                       .clip(CircleShape)
                       .background(
-                        when (compass.accuracy) {
-                          SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> MaterialTheme.colorScheme.primary
-                          SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> goldColor
+                        when {
+                          compass.hasMagneticInterference -> MaterialTheme.colorScheme.error
+                          compass.accuracy == SensorManager.SENSOR_STATUS_ACCURACY_HIGH ->
+                            MaterialTheme.colorScheme.primary
+                          compass.accuracy == SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM ->
+                            goldColor
                           else -> MaterialTheme.colorScheme.error
                         }
                       )
@@ -659,8 +707,10 @@ fun QiblaScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                   text = accuracyLabel,
-                  style = TabularTimeStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                  style = TabularTimeStyle.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                   color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
@@ -695,11 +745,13 @@ fun QiblaScreen(
               when {
                 !compass.hasCompassSensor ->
                   "No magnetometer detected. Face ${qiblaBearing.roundToInt()}° from True North (${cardinalDirection(uiState.qiblaBearingDeg)})."
+                compass.hasMagneticInterference ->
+                  "Magnetic interference detected (${compass.magneticFieldUt.roundToInt()} µT vs ${compass.expectedFieldUt.roundToInt()} µT expected). Remove magnetic case/metal or tap to switch sensor mode."
                 compass.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
                   compass.accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW ->
-                  "Low magnetic accuracy. Tap here for figure-8 calibration steps away from metal."
+                  "Low magnetic accuracy. Tap here to recalibrate or switch to Direct Magnetometer mode."
                 else ->
-                  "Center the inner bubble level and align the gold Kaaba pointer with the top notch. Tap for calibration details."
+                  "Active: ${compass.sensorSourceLabel}. Tap to recalibrate or switch sensor mode if heading feels off."
               }
             Text(
               text = sensorNote,
@@ -723,10 +775,10 @@ fun QiblaScreen(
         )
       },
       title = {
-        Text("Compass Calibration & Telemetry", style = MaterialTheme.typography.titleLarge)
+        Text("Compass Calibration & Sensor Mode", style = MaterialTheme.typography.titleLarge)
       },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
             text = "Location: ${uiState.settings.location.displayLabel}",
             style = MaterialTheme.typography.bodyMedium,
@@ -736,21 +788,70 @@ fun QiblaScreen(
             text =
               String.format(
                 Locale.US,
-                "Coordinates: %.4f°, %.4f°\nMagnetic Declination: %s\nSensor Accuracy: %s",
-                uiState.settings.location.latitude,
-                uiState.settings.location.longitude,
-                declinationText,
+                "Verified Accuracy: %s\nMagnetic Field: %.1f µT (Earth expected: %.1f µT)\nActive Sensor: %s\nMagnetic Declination: %s",
                 accuracyLabel,
+                compass.magneticFieldUt,
+                compass.expectedFieldUt,
+                compass.sensorSourceLabel,
+                declinationText,
               ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+
+          Text(
+            text = "Sensor Fusion Mode",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+
+          com.example.sensor.CompassSensorMode.entries.forEach { mode ->
+            val selected = compass.sensorMode == mode
+            Surface(
+              onClick = { onSelectSensorMode(mode) },
+              shape = RoundedCornerShape(12.dp),
+              color =
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.surface,
+              border =
+                BorderStroke(
+                  1.dp,
+                  if (selected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("compass_mode_${mode.name.lowercase()}"),
+            ) {
+              Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(
+                  text = mode.displayName,
+                  style = MaterialTheme.typography.titleSmall,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = mode.subtitle,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+
           Text(
             text =
-              "To calibrate your magnetometer: hold the phone away from magnetic cases or electronics and slowly trace a figure-8 pattern in the air 3 times, then hold the phone flat until the center bubble sits inside the ring.",
+              "If your phone compass points slightly off: switch to Direct Magnetometer above, hold the phone away from metal or magnetic cases, trace a figure-8 in the air 3 times, and tap Recalibrate below.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
           )
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { onRecalibrateCompass() },
+          modifier = Modifier.testTag("qibla_recalibrate_button"),
+        ) {
+          Text("Recalibrate Sensor")
         }
       },
       confirmButton = {

@@ -49,8 +49,8 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-                <action android:name="com.times.prayr.ACTION_PRAYER_ALARM" />
-                <action android:name="com.times.prayr.ACTION_MIDNIGHT_REFRESH" />
+                <action android:name="com.timing.prayer.ACTION_PRAYER_ALARM" />
+                <action android:name="com.timing.prayer.ACTION_MIDNIGHT_REFRESH" />
             </intent-filter>
         </receiver>
 

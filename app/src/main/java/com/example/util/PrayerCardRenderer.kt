@@ -349,12 +349,12 @@ object PrayerCardRenderer {
 
     y += 12f
 
-    // 5. Glassmorphic Prayer Schedule Table
+    // 5. Glassmorphic Prayer Schedule Table (clean uniform rows without next-salah highlight bar)
     val showSeparateJumuahRow = includeJamat && !uiState.isFriday && !includeJummahBanner
     val totalRows = PrayerType.entries.size + if (showSeparateJumuahRow) 1 else 0
-    val rowHeight = if (includeJummahBanner || showSeparateJumuahRow) 74f else 82f
-    val headerExtra = if (includeJamat) 42f else 18f
-    val tableHeight = headerExtra + totalRows * rowHeight + 16f
+    val rowHeight = if (includeJummahBanner && showSeparateJumuahRow) 66f else if (includeJummahBanner || showSeparateJumuahRow) 70f else 76f
+    val headerExtra = if (includeJamat) 38f else 16f
+    val tableHeight = headerExtra + totalRows * rowHeight + 12f
     val tableRect = RectF(margin, y, CARD_WIDTH - margin, y + tableHeight)
     val tableBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.argb(145, 10, 26, 23)
@@ -367,11 +367,11 @@ object PrayerCardRenderer {
     canvas.drawRoundRect(tableRect, 30f, 30f, tableBgPaint)
     canvas.drawRoundRect(tableRect, 30f, 30f, tableBorderPaint)
 
-    var rowY = y + if (includeJamat) 40f else 16f
+    var rowY = y + if (includeJamat) 36f else 14f
     if (includeJamat) {
       val colPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = mutedWhite
-        textSize = 22f
+        textSize = 21f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       }
       canvas.drawText("PRAYER", margin + 32f, rowY - 8f, colPaint)
@@ -379,22 +379,22 @@ object PrayerCardRenderer {
       canvas.drawText("BEGINS", CARD_WIDTH - margin - 210f, rowY - 8f, colPaint)
       colPaint.color = gold
       canvas.drawText("JAMAT", CARD_WIDTH - margin - 32f, rowY - 8f, colPaint)
-      rowY += 10f
+      rowY += 8f
     }
 
     val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.WHITE
-      textSize = 31f
+      textSize = 30f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val arabicNamePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = mutedWhite
-      textSize = 27f
+      textSize = 26f
       typeface = arabicTypeface
     }
     val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.WHITE
-      textSize = 31f
+      textSize = 30f
       textAlign = Paint.Align.RIGHT
       typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
@@ -409,29 +409,15 @@ object PrayerCardRenderer {
       strokeWidth = 1.2f
     }
 
-    val nextPrayer = uiState.nextPrayer
     PrayerType.entries.forEachIndexed { idx, prayer ->
       val isFridayJumuah = (uiState.isFriday || includeJummahBanner) && prayer == PrayerType.DHUHR
-      val isNext = nextPrayer != null && !nextPrayer.isTomorrow && nextPrayer.prayerType == prayer
-      if (isNext) {
-        val hiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.argb(48, 229, 193, 88)
-        }
-        canvas.drawRoundRect(
-          RectF(margin + 14f, rowY + 4f, CARD_WIDTH - margin - 14f, rowY + rowHeight - 4f),
-          18f,
-          18f,
-          hiPaint,
-        )
-      }
-
-      val centerY = rowY + rowHeight / 2f + 11f
+      val centerY = rowY + rowHeight / 2f + 10f
       val displayName = if (isFridayJumuah) "Jumu'ah" else prayer.displayName
       val arabicLabel = if (isFridayJumuah) "الجمعة" else prayer.arabicName
-      namePaint.color = if (isNext || isFridayJumuah) gold else if (prayer.isObligatory) Color.WHITE else softWhite
+      namePaint.color = if (prayer.isObligatory) Color.WHITE else softWhite
       canvas.drawText(displayName, margin + 32f, centerY, namePaint)
       val nameW = namePaint.measureText(displayName)
-      canvas.drawText("  $arabicLabel", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
+      canvas.drawText("   $arabicLabel", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
 
       val timeText =
         if (schedule != null) {
@@ -441,7 +427,7 @@ object PrayerCardRenderer {
         }
 
       if (includeJamat) {
-        timePaint.color = if (isNext) gold else Color.WHITE
+        timePaint.color = Color.WHITE
         canvas.drawText(timeText, CARD_WIDTH - margin - 210f, centerY, timePaint)
         val jText =
           if (prayer.isObligatory && schedule != null) {
@@ -455,7 +441,7 @@ object PrayerCardRenderer {
           }
         canvas.drawText(jText, CARD_WIDTH - margin - 32f, centerY, jamatPaint)
       } else {
-        timePaint.color = if (isNext) gold else Color.WHITE
+        timePaint.color = Color.WHITE
         canvas.drawText(timeText, CARD_WIDTH - margin - 32f, centerY, timePaint)
       }
 
@@ -472,11 +458,11 @@ object PrayerCardRenderer {
     }
 
     if (showSeparateJumuahRow) {
-      val centerY = rowY + rowHeight / 2f + 11f
+      val centerY = rowY + rowHeight / 2f + 10f
       namePaint.color = gold
       canvas.drawText("Jumu'ah", margin + 32f, centerY, namePaint)
       val nameW = namePaint.measureText("Jumu'ah")
-      canvas.drawText("  الجمعة", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
+      canvas.drawText("   الجمعة", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
 
       val jumuahStart =
         if (schedule != null) {
@@ -499,14 +485,14 @@ object PrayerCardRenderer {
       rowY += rowHeight
     }
 
-    y = tableRect.bottom + 20f
+    y = tableRect.bottom + 18f
 
     // 6. Hadith of the Day Box (toggled ON by default)
-    val footerTop = CARD_HEIGHT - 168f
-    if (includeHadith && y + 120f < footerTop) {
+    val footerTop = CARD_HEIGHT - 160f
+    if (includeHadith && y + 110f < footerTop) {
       val hadith: DailyHadith = uiState.dailyHadith
       val isRtl = hadith.language.isRtl
-      val maxBoxHeight = (footerTop - y - 22f).coerceAtLeast(130f)
+      val maxBoxHeight = (footerTop - y - 16f).coerceAtLeast(130f)
       val hadithBodyTypeface =
         when (hadith.language) {
           HadithLanguage.ARABIC -> arabicTypeface
@@ -525,9 +511,9 @@ object PrayerCardRenderer {
         color = softWhite
         textSize =
           when (hadith.language) {
-            HadithLanguage.URDU -> 25f
-            HadithLanguage.ARABIC -> 29f
-            else -> 25f
+            HadithLanguage.URDU -> 23f
+            HadithLanguage.ARABIC -> 26f
+            else -> 24f
           }
         typeface = hadithBodyTypeface
       }
@@ -539,8 +525,8 @@ object PrayerCardRenderer {
           .setLineSpacing(
             0f,
             when (hadith.language) {
-              HadithLanguage.URDU -> 1.28f
-              HadithLanguage.ARABIC -> 1.16f
+              HadithLanguage.URDU -> 1.24f
+              HadithLanguage.ARABIC -> 1.15f
               else -> 1.08f
             },
           )
@@ -548,9 +534,10 @@ object PrayerCardRenderer {
           .setEllipsize(android.text.TextUtils.TruncateAt.END)
           .build()
 
-      val topOffset = if (hadith.language == HadithLanguage.URDU) 56f else 50f
-      val bottomPad = if (hadith.language == HadithLanguage.URDU) 52f else 44f
-      val boxHeight = (topOffset + hadithLayout.height + bottomPad).coerceAtMost(maxBoxHeight)
+      // Header row has both Section Title and Hadith Reference on opposite ends so the reference never overlaps body text
+      val headerHeight = if (hadith.language == HadithLanguage.URDU) 58f else 48f
+      val bottomPad = if (hadith.language == HadithLanguage.URDU) 24f else 20f
+      val boxHeight = (headerHeight + hadithLayout.height + bottomPad).coerceAtMost(maxBoxHeight)
       val hadithRect = RectF(margin, y, CARD_WIDTH - margin, y + boxHeight)
 
       val hBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -564,36 +551,37 @@ object PrayerCardRenderer {
       canvas.drawRoundRect(hadithRect, 24f, 24f, hBgPaint)
       canvas.drawRoundRect(hadithRect, 24f, 24f, hStrokePaint)
 
+      val headerBaselineY = y + if (hadith.language == HadithLanguage.URDU) 42f else 34f
       val hTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = gold
-        textSize = if (isRtl) 23f else 21f
+        textSize = if (isRtl) 22f else 20f
         textAlign = if (isRtl) Paint.Align.RIGHT else Paint.Align.LEFT
         typeface = hadithTitleTypeface
       }
       canvas.drawText(
         hadith.language.sectionTitle,
         if (isRtl) CARD_WIDTH - margin - 30f else margin + 30f,
-        y + 36f,
+        headerBaselineY,
         hTitlePaint,
       )
 
-      canvas.save()
-      canvas.translate(margin + 30f, y + topOffset)
-      hadithLayout.draw(canvas)
-      canvas.restore()
-
       val hRefPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = mutedWhite
-        textSize = if (isRtl) 22f else 21f
+        textSize = if (isRtl) 20f else 19f
         textAlign = if (isRtl) Paint.Align.LEFT else Paint.Align.RIGHT
         typeface = hadithBodyTypeface
       }
       canvas.drawText(
-        "— ${hadith.reference}",
+        hadith.reference,
         if (isRtl) margin + 30f else CARD_WIDTH - margin - 30f,
-        hadithRect.bottom - 18f,
+        headerBaselineY,
         hRefPaint,
       )
+
+      canvas.save()
+      canvas.translate(margin + 30f, y + headerHeight)
+      hadithLayout.draw(canvas)
+      canvas.restore()
     }
 
     // 7. Footer Branding Bar: App Logo + App Name + Google Play Store Icon Badge

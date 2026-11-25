@@ -141,10 +141,13 @@ fun CalendarScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+          ) {
             IconButton(
               onClick = { onShiftMonth(-1) },
-              modifier = Modifier.size(48.dp).testTag("calendar_prev_month"),
+              modifier = Modifier.size(44.dp).testTag("calendar_prev_month"),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -155,11 +158,13 @@ fun CalendarScreen(
               text = monthTitle,
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onBackground,
-              modifier = Modifier.padding(horizontal = 4.dp),
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false).padding(horizontal = 2.dp),
             )
             IconButton(
               onClick = { onShiftMonth(1) },
-              modifier = Modifier.size(48.dp).testTag("calendar_next_month"),
+              modifier = Modifier.size(44.dp).testTag("calendar_next_month"),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -168,17 +173,19 @@ fun CalendarScreen(
             }
           }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Spacer(modifier = Modifier.width(6.dp))
+
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(
               selected = !showFullTable,
               onClick = { showFullTable = false },
-              label = { Text("Grid") },
+              label = { Text(text = "Grid", maxLines = 1, softWrap = false) },
               modifier = Modifier.testTag("calendar_mode_grid"),
             )
             FilterChip(
               selected = showFullTable,
               onClick = { showFullTable = true },
-              label = { Text("Table") },
+              label = { Text(text = "Table", maxLines = 1, softWrap = false) },
               modifier = Modifier.testTag("calendar_mode_table"),
             )
           }

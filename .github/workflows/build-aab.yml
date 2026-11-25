@@ -1,4 +1,4 @@
-name: Build Play Store AAB & APK (com.times.prayr)
+name: Build Play Store AAB & APK (com.timing.prayer)
 
 on:
   workflow_dispatch:
@@ -355,9 +355,9 @@ jobs:
 
             {
               echo "============================================================"
-              echo "PRAYER TIMES (com.times.prayr) GOOGLE PLAY UPLOAD KEYSTORE"
+              echo "PRAYER TIMES (com.timing.prayer) GOOGLE PLAY UPLOAD KEYSTORE"
               echo "============================================================"
-              echo "Package Name  : com.times.prayr"
+              echo "Package Name  : com.timing.prayer"
               echo "Keystore File : prayertimes-upload.jks"
               echo "Key Alias     : $KEY_ALIAS"
               echo "Store Password: $STORE_PASS"

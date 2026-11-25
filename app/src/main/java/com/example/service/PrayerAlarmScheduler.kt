@@ -12,8 +12,8 @@ import java.util.Calendar
 import java.util.TimeZone
 
 object PrayerAlarmScheduler {
-  const val ACTION_PRAYER_ALARM = "com.times.prayr.ACTION_PRAYER_ALARM"
-  const val ACTION_MIDNIGHT_REFRESH = "com.times.prayr.ACTION_MIDNIGHT_REFRESH"
+  const val ACTION_PRAYER_ALARM = "com.timing.prayer.ACTION_PRAYER_ALARM"
+  const val ACTION_MIDNIGHT_REFRESH = "com.timing.prayer.ACTION_MIDNIGHT_REFRESH"
   const val EXTRA_PRAYER_TYPE = "extra_prayer_type"
   const val EXTRA_FORMATTED_TIME = "extra_formatted_time"
   const val EXTRA_CITY_NAME = "extra_city_name"

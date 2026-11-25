@@ -713,6 +713,14 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     calendarSelection.value = PrayerUiState.currentCalendarMonth()
   }
 
+  fun setCompassSensorMode(mode: com.example.sensor.CompassSensorMode) {
+    compassSensor.setSensorMode(mode)
+  }
+
+  fun recalibrateCompass() {
+    compassSensor.recalibrateAndResetFilter()
+  }
+
   override fun onCleared() {
     super.onCleared()
     audioPlayer.stop()
