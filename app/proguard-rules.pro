@@ -14,8 +14,12 @@
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep AndroidManifest receivers & widget providers
+-keep public class com.example.service.PrayerAlarmReceiver { *; }
+-keep public class com.example.widget.PrayerWidgetProvider { *; }
+-keep public class com.example.PrayerTimesApp { *; }
+-keep public class com.example.MainActivity { *; }
+
