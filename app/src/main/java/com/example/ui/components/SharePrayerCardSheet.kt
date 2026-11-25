@@ -286,7 +286,7 @@ fun SharePrayerCardSheet(
               onClick = {
                 if (!isDownloadingWebBg) {
                   isDownloadingWebBg = true
-                  webStatusMessage = "Fetching web image..."
+                  webStatusMessage = "Fetching Islamic web background..."
                   scope.launch {
                     val downloaded =
                       withContext(Dispatchers.IO) {
@@ -297,16 +297,16 @@ fun SharePrayerCardSheet(
                       savedCustomBgs = ShareBackgroundStore.loadSavedBackgrounds(context)
                       selectedCustomBgId = downloaded.id
                       sharePrefs.edit().putString("selected_custom_bg_id", downloaded.id).apply()
-                      webStatusMessage = "Web image saved for reuse"
+                      webStatusMessage = "${downloaded.title} saved for reuse"
                     } else {
-                      webStatusMessage = "Offline — choose a saved or built-in image"
+                      webStatusMessage = "Offline — choose a saved or built-in Islamic image"
                     }
                   }
                 }
               },
               label = {
                 Text(
-                  text = if (isDownloadingWebBg) "Loading..." else "Web Image",
+                  text = if (isDownloadingWebBg) "Loading..." else "Islamic Web",
                   style = MaterialTheme.typography.labelMedium,
                 )
               },
@@ -316,7 +316,7 @@ fun SharePrayerCardSheet(
                 } else {
                   Icon(
                     imageVector = Icons.Filled.CloudDownload,
-                    contentDescription = "Fetch web background image",
+                    contentDescription = "Fetch Islamic web background image",
                     modifier = Modifier.size(16.dp),
                   )
                 }

@@ -148,6 +148,13 @@ class PrayerWidgetProvider : AppWidgetProvider() {
 
       val gregFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).apply { timeZone = tz }
       val dateLabel = "${gregFmt.format(nowCal.time)} · ${today.hijriDateText}"
+      val todayIsFriday = PrayerTimeCalculator.isFriday(today, tz)
+
+      fun formatJamatFor(prayer: PrayerType): String {
+        val cfg = settings.effectiveJamatFor(prayer, todayIsFriday)
+        val mins = PrayerTimeCalculator.jamatMinutesFor(today, prayer, cfg)
+        return "J: ${PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat)}"
+      }
 
       val views =
         RemoteViews(context.packageName, R.layout.widget_prayer_times).apply {
@@ -162,6 +169,8 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             R.id.widget_jamat_label,
             if (settings.showJamatTimings) View.VISIBLE else View.GONE,
           )
+
+          setTextViewText(R.id.widget_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")
 
           setTextViewText(
             R.id.widget_time_fajr,
@@ -183,6 +192,20 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             R.id.widget_time_isha,
             PrayerTimeCalculator.formatMinutes(today.ishaMinutes, settings.use24HourFormat),
           )
+
+          val jamatViews =
+            listOf(
+              PrayerType.FAJR to R.id.widget_jamat_fajr,
+              PrayerType.DHUHR to R.id.widget_jamat_dhuhr,
+              PrayerType.ASR to R.id.widget_jamat_asr,
+              PrayerType.MAGHRIB to R.id.widget_jamat_maghrib,
+              PrayerType.ISHA to R.id.widget_jamat_isha,
+            )
+          val jamatVisibility = if (settings.showJamatTimings) View.VISIBLE else View.GONE
+          for ((prayer, viewId) in jamatViews) {
+            setTextViewText(viewId, formatJamatFor(prayer))
+            setViewVisibility(viewId, jamatVisibility)
+          }
 
           val colMap =
             mapOf(

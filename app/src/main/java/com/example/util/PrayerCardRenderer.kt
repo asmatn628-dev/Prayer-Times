@@ -68,61 +68,139 @@ data class CuratedWebBackground(
 object ShareBackgroundStore {
   private const val PREFS_NAME = "prayer_share_card_prefs"
   private const val KEY_SAVED_BGS_JSON = "saved_custom_bgs_json"
+  private const val KEY_WEB_CYCLE_INDEX = "islamic_web_cycle_index"
   private const val DIR_NAME = "share_backgrounds"
 
+  // Strictly Islamic architecture, geometric mosaics, mosque domes, mihrabs, lanterns & desert skies (zero humans, zero animals)
   val curatedWebBackgrounds: List<CuratedWebBackground> =
     listOf(
       CuratedWebBackground(
-        id = "web_desert_stars",
-        title = "Starry Desert",
-        primaryUrl = "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1080&q=80",
-        fallbackUrl = "https://picsum.photos/seed/islamic_desert_night/1080/1480",
-      ),
-      CuratedWebBackground(
-        id = "web_mosque_arches",
+        id = "islamic_sanctuary_arches",
         title = "Sanctuary Arches",
-        primaryUrl = "https://images.unsplash.com/photo-1564769625905-50e93615e769?auto=format&fit=crop&w=1080&q=80",
-        fallbackUrl = "https://picsum.photos/seed/islamic_arches_gold/1080/1480",
+        primaryUrl = "https://images.unsplash.com/photo-1564769625905-50e93615e769?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1080&q=85",
       ),
       CuratedWebBackground(
-        id = "web_golden_dunes",
-        title = "Golden Dunes",
-        primaryUrl = "https://images.unsplash.com/photo-1542401886-65d6c61db217?auto=format&fit=crop&w=1080&q=80",
-        fallbackUrl = "https://picsum.photos/seed/golden_dunes_sunset/1080/1480",
+        id = "islamic_mosque_dome",
+        title = "Mosque Dome",
+        primaryUrl = "https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1542816417-0983c9c9ad53?auto=format&fit=crop&w=1080&q=85",
       ),
       CuratedWebBackground(
-        id = "web_night_sky",
-        title = "Midnight Sky",
-        primaryUrl = "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1080&q=80",
-        fallbackUrl = "https://picsum.photos/seed/midnight_mountain_stars/1080/1480",
+        id = "islamic_golden_minaret",
+        title = "Twilight Minaret",
+        primaryUrl = "https://images.unsplash.com/photo-1542816417-0983c9c9ad53?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1564769625905-50e93615e769?auto=format&fit=crop&w=1080&q=85",
       ),
       CuratedWebBackground(
-        id = "web_misty_dawn",
-        title = "Fajr Horizon",
-        primaryUrl = "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1080&q=80",
-        fallbackUrl = "https://picsum.photos/seed/fajr_misty_horizon/1080/1480",
+        id = "islamic_geometric_mosaic",
+        title = "Islamic Mosaic",
+        primaryUrl = "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1080&q=85",
       ),
+      CuratedWebBackground(
+        id = "islamic_ramadan_lantern",
+        title = "Fanous Lantern",
+        primaryUrl = "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1542816417-0983c9c9ad53?auto=format&fit=crop&w=1080&q=85",
+      ),
+      CuratedWebBackground(
+        id = "islamic_arabesque_arch",
+        title = "Arabesque Arch",
+        primaryUrl = "https://images.unsplash.com/photo-1535914254981-b5012eebbd15?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1564769625905-50e93615e769?auto=format&fit=crop&w=1080&q=85",
+      ),
+      CuratedWebBackground(
+        id = "islamic_desert_night",
+        title = "Arabian Dunes",
+        primaryUrl = "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1542401886-65d6c61db217?auto=format&fit=crop&w=1080&q=85",
+      ),
+      CuratedWebBackground(
+        id = "islamic_fajr_sky",
+        title = "Fajr Starry Sky",
+        primaryUrl = "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1080&q=85",
+        fallbackUrl = "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1080&q=85",
+      ),
+    )
+
+  private val forbiddenKeywords =
+    listOf(
+      "person",
+      "people",
+      "human",
+      "man",
+      "men",
+      "woman",
+      "women",
+      "child",
+      "children",
+      "boy",
+      "girl",
+      "portrait",
+      "face",
+      "crowd",
+      "tourist",
+      "visitor",
+      "pilgrim",
+      "worshipper",
+      "animal",
+      "bird",
+      "pigeon",
+      "cat",
+      "dog",
+      "camel",
+      "horse",
+      "lion",
+      "wildlife",
+      "statue",
+      "sculpture",
+      "figurative",
+    )
+
+  private val wikimediaIslamicCategories =
+    listOf(
+      "Category:Islamic_geometric_patterns" to "Islamic Geometric Art",
+      "Category:Muqarnas" to "Muqarnas Vaulting",
+      "Category:Zellij" to "Zellij Tilework",
+      "Category:Mosque_ceilings" to "Mosque Dome Ceiling",
+      "Category:Mihrabs" to "Mosque Mihrab",
     )
 
   fun loadSavedBackgrounds(context: Context): List<SavedCustomBackground> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val rawJson = prefs.getString(KEY_SAVED_BGS_JSON, null) ?: return emptyList()
     val result = mutableListOf<SavedCustomBackground>()
+    var purgedLegacyRandom = false
     try {
       val arr = JSONArray(rawJson)
       for (i in 0 until arr.length()) {
         val obj = arr.getJSONObject(i)
+        val id = obj.optString("id")
         val filePath = obj.optString("filePath")
+        // Purge any legacy non-Islamic random picsum images (web_discover_*)
+        if (id.startsWith("web_discover_") || id.startsWith("web_")) {
+          if (curatedWebBackgrounds.none { it.id == id }) {
+            try {
+              if (filePath.isNotBlank()) File(filePath).delete()
+            } catch (_: Throwable) {}
+            purgedLegacyRandom = true
+            continue
+          }
+        }
         if (filePath.isNotBlank() && File(filePath).exists()) {
           result.add(
             SavedCustomBackground(
-              id = obj.optString("id"),
+              id = id,
               title = obj.optString("title", "Custom"),
               filePath = filePath,
               source = obj.optString("source", "GALLERY"),
             )
           )
         }
+      }
+      if (purgedLegacyRandom) {
+        persistList(context, result)
       }
     } catch (_: Throwable) {
       // Ignore corrupt preferences
@@ -226,35 +304,111 @@ object ShareBackgroundStore {
   }
 
   fun downloadRandomWebBackground(context: Context): SavedCustomBackground? {
-    val ts = System.currentTimeMillis()
-    val url = "https://picsum.photos/seed/sanctuary_$ts/1080/1480"
-    val bitmap = fetchBitmapFromUrl(url) ?: return null
-    return try {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val existing = loadSavedBackgrounds(context)
+
+    // 1. First prefer any un-downloaded preset from our strictly verified Islamic catalog
+    val nextUndownloaded =
+      curatedWebBackgrounds.firstOrNull { preset ->
+        existing.none { it.id == preset.id && File(it.filePath).exists() }
+      }
+    if (nextUndownloaded != null) {
+      val downloaded = downloadCuratedWebBackground(context, nextUndownloaded)
+      if (downloaded != null) return downloaded
+    }
+
+    // 2. Fetch an authentic non-figurative Islamic geometric / mosque ceiling / mihrab image from Wikimedia Commons
+    val cycleIdx = prefs.getInt(KEY_WEB_CYCLE_INDEX, 0)
+    prefs.edit().putInt(KEY_WEB_CYCLE_INDEX, cycleIdx + 1).apply()
+
+    val wikiDownloaded = fetchWikimediaIslamicBackground(context, cycleIdx)
+    if (wikiDownloaded != null) return wikiDownloaded
+
+    // 3. Fallback: cycle through our verified Islamic catalog
+    val fallbackPreset = curatedWebBackgrounds[cycleIdx % curatedWebBackgrounds.size]
+    return downloadCuratedWebBackground(context, fallbackPreset)
+  }
+
+  private fun fetchWikimediaIslamicBackground(
+    context: Context,
+    cycleIdx: Int,
+  ): SavedCustomBackground? {
+    val (category, labelPrefix) =
+      wikimediaIslamicCategories[cycleIdx % wikimediaIslamicCategories.size]
+    val apiUrl =
+      "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers" +
+        "&gcmtitle=$category&gcmtype=file&gcmlimit=18&prop=imageinfo&iiprop=url|mime" +
+        "&iiurlwidth=1080&format=json"
+
+    var conn: HttpURLConnection? = null
+    try {
+      conn =
+        (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+          connectTimeout = 8_000
+          readTimeout = 10_000
+          setRequestProperty("User-Agent", "PrayerTimesAndroid/1.0")
+        }
+      if (conn.responseCode !in 200..299) return null
+      val body = conn.inputStream.bufferedReader().use { it.readText() }
+      val pages =
+        JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: return null
+
+      val candidates = mutableListOf<Pair<String, String>>()
+      val keys = pages.keys()
+      while (keys.hasNext()) {
+        val key = keys.next()
+        val page = pages.optJSONObject(key) ?: continue
+        val title = page.optString("title", "").lowercase()
+        if (forbiddenKeywords.any { title.contains(it) }) continue
+        val infoArr = page.optJSONArray("imageinfo") ?: continue
+        if (infoArr.length() == 0) continue
+        val info = infoArr.getJSONObject(0)
+        val mime = info.optString("mime", "")
+        if (mime != "image/jpeg" && mime != "image/png") continue
+        val thumbUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+        if (thumbUrl.isNotBlank()) {
+          candidates.add(key to thumbUrl)
+        }
+      }
+      if (candidates.isEmpty()) return null
+
+      val existing = loadSavedBackgrounds(context).toMutableList()
+      val chosen =
+        candidates.firstOrNull { (pageId, _) ->
+          existing.none { it.id == "islamic_wiki_$pageId" }
+        } ?: candidates[cycleIdx % candidates.size]
+
+      val (pageId, imageUrl) = chosen
+      val id = "islamic_wiki_$pageId"
+      val already = existing.firstOrNull { it.id == id && File(it.filePath).exists() }
+      if (already != null) return already
+
+      val bitmap = fetchBitmapFromUrl(imageUrl) ?: return null
       val scaled = scaleDownIfNeeded(bitmap, maxDimension = 1480)
       if (scaled != bitmap) bitmap.recycle()
 
       val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
-      val id = "web_discover_$ts"
       val outFile = File(dir, "$id.jpg")
       FileOutputStream(outFile).use { fos ->
         scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
       }
       scaled.recycle()
 
-      val existing = loadSavedBackgrounds(context).toMutableList()
-      val webCount = existing.count { it.source == "WEB" } + 1
       val entry =
         SavedCustomBackground(
           id = id,
-          title = "Web Scenic $webCount",
+          title = labelPrefix,
           filePath = outFile.absolutePath,
           source = "WEB",
         )
+      existing.removeAll { it.id == id }
       existing.add(0, entry)
       persistList(context, existing)
-      entry
+      return entry
     } catch (_: Throwable) {
-      null
+      return null
+    } finally {
+      conn?.disconnect()
     }
   }
 
