@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -25,9 +29,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,21 +45,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -85,7 +99,14 @@ import com.example.ui.theme.formatArabicUrduMonthAnnotated
 import com.example.ui.theme.formatHadithLanguageLabel
 import com.example.ui.viewmodel.PrayerUiState
 import com.example.util.PrayerCardRenderer
+import com.example.util.SavedCustomBackground
 import com.example.util.ShareBackgroundOption
+import com.example.util.ShareBackgroundStore
+import java.io.File
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -97,12 +118,79 @@ fun SharePrayerCardSheet(
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val sharePrefs = remember(context) {
+    context.getSharedPreferences("prayer_share_card_prefs", android.content.Context.MODE_PRIVATE)
+  }
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var selectedBg by rememberSaveable { mutableStateOf(ShareBackgroundOption.GOLDEN_ARCH) }
-  var includeJamat by rememberSaveable { mutableStateOf(uiState.settings.showJamatTimings) }
-  var includeBikrami by rememberSaveable { mutableStateOf(true) }
-  var includeHadith by rememberSaveable { mutableStateOf(true) }
-  var includeJummahBanner by rememberSaveable(uiState.isFriday) { mutableStateOf(uiState.isFriday) }
+
+  var savedCustomBgs by remember {
+    mutableStateOf(ShareBackgroundStore.loadSavedBackgrounds(context))
+  }
+  var selectedBg by rememberSaveable {
+    val savedBgName = sharePrefs.getString("selected_bg", ShareBackgroundOption.GOLDEN_ARCH.name)
+    val initialBg =
+      ShareBackgroundOption.entries.firstOrNull { it.name == savedBgName }
+        ?: ShareBackgroundOption.GOLDEN_ARCH
+    mutableStateOf(initialBg)
+  }
+  var selectedCustomBgId by rememberSaveable {
+    val savedCustomId = sharePrefs.getString("selected_custom_bg_id", null)
+    val validId =
+      if (savedCustomId != null && savedCustomBgs.any { it.id == savedCustomId }) savedCustomId
+      else null
+    mutableStateOf(validId)
+  }
+  var backgroundOpacity by rememberSaveable {
+    mutableFloatStateOf(sharePrefs.getFloat("bg_opacity", 0.45f).coerceIn(0.05f, 1.0f))
+  }
+  var isDownloadingWebBg by remember { mutableStateOf(false) }
+  var webStatusMessage by remember { mutableStateOf<String?>(null) }
+
+  // Mosque Jamat is disabled by default in Share Card and remembered when toggled
+  var includeJamat by rememberSaveable {
+    mutableStateOf(sharePrefs.getBoolean("include_jamat", false))
+  }
+  var includeBikrami by rememberSaveable {
+    mutableStateOf(sharePrefs.getBoolean("include_bikrami", true))
+  }
+  var includeHadith by rememberSaveable {
+    mutableStateOf(sharePrefs.getBoolean("include_hadith", true))
+  }
+  var includeJummahBanner by rememberSaveable(uiState.isFriday) {
+    val defaultJummah =
+      if (sharePrefs.contains("include_jummah_banner")) {
+        sharePrefs.getBoolean("include_jummah_banner", uiState.isFriday)
+      } else {
+        uiState.isFriday
+      }
+    mutableStateOf(defaultJummah)
+  }
+
+  val activeCustomBg: SavedCustomBackground? =
+    remember(selectedCustomBgId, savedCustomBgs) {
+      savedCustomBgs.firstOrNull { it.id == selectedCustomBgId }
+    }
+
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      if (uri != null) {
+        scope.launch {
+          val imported =
+            withContext(Dispatchers.IO) {
+              ShareBackgroundStore.importFromGalleryUri(context, uri)
+            }
+          if (imported != null) {
+            savedCustomBgs = ShareBackgroundStore.loadSavedBackgrounds(context)
+            selectedCustomBgId = imported.id
+            sharePrefs.edit().putString("selected_custom_bg_id", imported.id).apply()
+            webStatusMessage = "Gallery image saved for now & later"
+          } else {
+            webStatusMessage = "Could not load selected image"
+          }
+        }
+      }
+    }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -129,7 +217,7 @@ fun SharePrayerCardSheet(
             color = MaterialTheme.colorScheme.onBackground,
           )
           Text(
-            text = "Customize background & details before sharing",
+            text = "Customize background, opacity & details before sharing",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -157,31 +245,209 @@ fun SharePrayerCardSheet(
       ShareCardLivePreview(
         uiState = uiState,
         background = selectedBg,
+        customBackgroundFilePath = activeCustomBg?.filePath,
+        backgroundOpacity = backgroundOpacity,
         includeJamat = includeJamat,
         includeBikrami = includeBikrami,
         includeHadith = includeHadith,
         includeJummahBanner = includeJummahBanner,
       )
 
-      // Background Image Selector
+      // Background Image Selector (Gallery picker + Saved Custom/Web Images + 7 Built-in Images)
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          text = "Select Background",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Select Background",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssistChip(
+              onClick = {
+                photoPickerLauncher.launch(
+                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+              },
+              label = { Text("Gallery", style = MaterialTheme.typography.labelMedium) },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Filled.AddPhotoAlternate,
+                  contentDescription = "Pick image from gallery",
+                  modifier = Modifier.size(16.dp),
+                )
+              },
+              modifier = Modifier.testTag("share_pick_gallery_button"),
+            )
+            AssistChip(
+              onClick = {
+                if (!isDownloadingWebBg) {
+                  isDownloadingWebBg = true
+                  webStatusMessage = "Fetching web image..."
+                  scope.launch {
+                    val downloaded =
+                      withContext(Dispatchers.IO) {
+                        ShareBackgroundStore.downloadRandomWebBackground(context)
+                      }
+                    isDownloadingWebBg = false
+                    if (downloaded != null) {
+                      savedCustomBgs = ShareBackgroundStore.loadSavedBackgrounds(context)
+                      selectedCustomBgId = downloaded.id
+                      sharePrefs.edit().putString("selected_custom_bg_id", downloaded.id).apply()
+                      webStatusMessage = "Web image saved for reuse"
+                    } else {
+                      webStatusMessage = "Offline — choose a saved or built-in image"
+                    }
+                  }
+                }
+              },
+              label = {
+                Text(
+                  text = if (isDownloadingWebBg) "Loading..." else "Web Image",
+                  style = MaterialTheme.typography.labelMedium,
+                )
+              },
+              leadingIcon = {
+                if (isDownloadingWebBg) {
+                  CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                } else {
+                  Icon(
+                    imageVector = Icons.Filled.CloudDownload,
+                    contentDescription = "Fetch web background image",
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              },
+              modifier = Modifier.testTag("share_fetch_web_bg_button"),
+            )
+          }
+        }
+
+        if (webStatusMessage != null) {
+          Text(
+            text = webStatusMessage!!,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+
         LazyRow(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
           contentPadding = PaddingValues(vertical = 2.dp),
         ) {
-          items(ShareBackgroundOption.entries) { option ->
-            val isSelected = option == selectedBg
+          // 1. Saved Gallery & Downloaded Web Images (saved for later reuse)
+          items(savedCustomBgs, key = { it.id }) { customBg ->
+            val isSelected = selectedCustomBgId == customBg.id
+            val thumbBitmap = rememberFileImageBitmap(customBg.filePath)
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               modifier =
                 Modifier.width(78.dp)
                   .clip(RoundedCornerShape(14.dp))
-                  .clickable { selectedBg = option }
+                  .clickable {
+                    selectedCustomBgId = customBg.id
+                    sharePrefs.edit().putString("selected_custom_bg_id", customBg.id).apply()
+                  }
+                  .testTag("share_saved_bg_${customBg.id}"),
+            ) {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                border =
+                  BorderStroke(
+                    width = if (isSelected) 2.5.dp else 1.dp,
+                    color =
+                      if (isSelected) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.outlineVariant,
+                  ),
+                modifier = Modifier.size(width = 78.dp, height = 96.dp),
+              ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                  if (thumbBitmap != null) {
+                    Image(
+                      bitmap = thumbBitmap,
+                      contentDescription = customBg.title,
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize(),
+                    )
+                  }
+                  // Delete button in top-left to remove saved image if desired
+                  Box(
+                    modifier =
+                      Modifier.align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .clickable {
+                          val updated = ShareBackgroundStore.removeSavedBackground(context, customBg.id)
+                          savedCustomBgs = updated
+                          if (selectedCustomBgId == customBg.id) {
+                            selectedCustomBgId = null
+                            sharePrefs.edit().remove("selected_custom_bg_id").apply()
+                          }
+                        },
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Close,
+                      contentDescription = "Remove saved background",
+                      tint = Color.White,
+                      modifier = Modifier.size(12.dp),
+                    )
+                  }
+                  if (isSelected) {
+                    Box(
+                      modifier =
+                        Modifier.align(Alignment.TopEnd)
+                          .padding(5.dp)
+                          .size(20.dp)
+                          .clip(RoundedCornerShape(50))
+                          .background(MaterialTheme.colorScheme.primary),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected background",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(13.dp),
+                      )
+                    }
+                  }
+                }
+              }
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text = customBg.title,
+                style = MaterialTheme.typography.labelSmall,
+                color =
+                  if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+
+          // 2. Built-in 7 Sanctuary Backgrounds
+          items(ShareBackgroundOption.entries) { option ->
+            val isSelected = selectedCustomBgId == null && option == selectedBg
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier =
+                Modifier.width(78.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable {
+                    selectedCustomBgId = null
+                    selectedBg = option
+                    sharePrefs
+                      .edit()
+                      .remove("selected_custom_bg_id")
+                      .putString("selected_bg", option.name)
+                      .apply()
+                  }
                   .testTag("share_bg_${option.name.lowercase()}"),
             ) {
               Surface(
@@ -235,6 +501,92 @@ fun SharePrayerCardSheet(
             }
           }
         }
+
+        // Curated Web Backgrounds Row (downloads & saves for offline reuse)
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          ShareBackgroundStore.curatedWebBackgrounds.forEach { preset ->
+            val isPresetSelected = selectedCustomBgId == preset.id
+            FilterChip(
+              selected = isPresetSelected,
+              onClick = {
+                val existing = savedCustomBgs.firstOrNull { it.id == preset.id }
+                if (existing != null) {
+                  selectedCustomBgId = existing.id
+                  sharePrefs.edit().putString("selected_custom_bg_id", existing.id).apply()
+                } else if (!isDownloadingWebBg) {
+                  isDownloadingWebBg = true
+                  webStatusMessage = "Downloading ${preset.title}..."
+                  scope.launch {
+                    val downloaded =
+                      withContext(Dispatchers.IO) {
+                        ShareBackgroundStore.downloadCuratedWebBackground(context, preset)
+                      }
+                    isDownloadingWebBg = false
+                    if (downloaded != null) {
+                      savedCustomBgs = ShareBackgroundStore.loadSavedBackgrounds(context)
+                      selectedCustomBgId = downloaded.id
+                      sharePrefs.edit().putString("selected_custom_bg_id", downloaded.id).apply()
+                      webStatusMessage = "${preset.title} saved for future use"
+                    } else {
+                      webStatusMessage = "Could not download ${preset.title} (check connection)"
+                    }
+                  }
+                }
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector =
+                    if (savedCustomBgs.any { it.id == preset.id }) Icons.Filled.Check
+                    else Icons.Filled.CloudDownload,
+                  contentDescription = null,
+                  modifier = Modifier.size(14.dp),
+                )
+              },
+              label = { Text(preset.title, style = MaterialTheme.typography.labelSmall) },
+              modifier = Modifier.testTag("share_web_preset_${preset.id}"),
+            )
+          }
+        }
+      }
+
+      // Background Opacity Adjuster
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Background Opacity",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = "${(backgroundOpacity * 100).roundToInt()}%",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+          Slider(
+            value = backgroundOpacity,
+            onValueChange = { value ->
+              backgroundOpacity = value
+              sharePrefs.edit().putFloat("bg_opacity", value).apply()
+            },
+            valueRange = 0.05f..1.0f,
+            modifier = Modifier.fillMaxWidth().testTag("share_bg_opacity_slider"),
+          )
+        }
       }
 
       // Inclusion Options
@@ -244,25 +596,41 @@ fun SharePrayerCardSheet(
       ) {
         FilterChip(
           selected = includeJamat,
-          onClick = { includeJamat = !includeJamat },
+          onClick = {
+            val updated = !includeJamat
+            includeJamat = updated
+            sharePrefs.edit().putBoolean("include_jamat", updated).apply()
+          },
           label = { Text("Mosque Jamat") },
           modifier = Modifier.testTag("share_toggle_jamat"),
         )
         FilterChip(
           selected = includeBikrami,
-          onClick = { includeBikrami = !includeBikrami },
+          onClick = {
+            val updated = !includeBikrami
+            includeBikrami = updated
+            sharePrefs.edit().putBoolean("include_bikrami", updated).apply()
+          },
           label = { Text("Desi (Bikrami)") },
           modifier = Modifier.testTag("share_toggle_bikrami"),
         )
         FilterChip(
           selected = includeHadith,
-          onClick = { includeHadith = !includeHadith },
+          onClick = {
+            val updated = !includeHadith
+            includeHadith = updated
+            sharePrefs.edit().putBoolean("include_hadith", updated).apply()
+          },
           label = { Text("Daily Hadith") },
           modifier = Modifier.testTag("share_toggle_hadith"),
         )
         FilterChip(
           selected = includeJummahBanner,
-          onClick = { includeJummahBanner = !includeJummahBanner },
+          onClick = {
+            val updated = !includeJummahBanner
+            includeJummahBanner = updated
+            sharePrefs.edit().putBoolean("include_jummah_banner", updated).apply()
+          },
           label = { Text("Jumu'ah Mubarak") },
           modifier = Modifier.testTag("share_toggle_jummah_banner"),
         )
@@ -341,6 +709,8 @@ fun SharePrayerCardSheet(
               includeBikrami = includeBikrami,
               includeHadith = includeHadith,
               includeJummahBanner = includeJummahBanner,
+              customBackgroundFilePath = activeCustomBg?.filePath,
+              backgroundOpacity = backgroundOpacity,
             )
           onShareResult(ok)
           if (ok) onDismiss()
@@ -357,9 +727,31 @@ fun SharePrayerCardSheet(
 }
 
 @Composable
+private fun rememberFileImageBitmap(filePath: String?): ImageBitmap? {
+  return remember(filePath) {
+    if (filePath.isNullOrBlank()) {
+      null
+    } else {
+      try {
+        val file = File(filePath)
+        if (file.exists()) {
+          BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+        } else {
+          null
+        }
+      } catch (_: Throwable) {
+        null
+      }
+    }
+  }
+}
+
+@Composable
 private fun ShareCardLivePreview(
   uiState: PrayerUiState,
   background: ShareBackgroundOption,
+  customBackgroundFilePath: String?,
+  backgroundOpacity: Float,
   includeJamat: Boolean,
   includeBikrami: Boolean,
   includeHadith: Boolean,
@@ -369,25 +761,42 @@ private fun ShareCardLivePreview(
   val schedule = uiState.todaySchedule
   val settings = uiState.settings
   val gold = sanctuaryColors.goldAccent
+  val customBitmap = rememberFileImageBitmap(customBackgroundFilePath)
+  val clampedOpacity = backgroundOpacity.coerceIn(0.05f, 1.0f)
+  val overlayFactor = (1.0f - clampedOpacity * 0.72f).coerceIn(0.18f, 0.96f)
 
   Surface(
     shape = RoundedCornerShape(22.dp),
+    color = Color(0xFF071614),
     border = BorderStroke(1.dp, gold.copy(alpha = 0.45f)),
     modifier = Modifier.fillMaxWidth().testTag("share_card_preview"),
   ) {
     Box(modifier = Modifier.fillMaxWidth()) {
-      Image(
-        painter = painterResource(id = background.drawableRes),
-        contentDescription = background.title,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.matchParentSize(),
-      )
+      if (customBitmap != null) {
+        Image(
+          bitmap = customBitmap,
+          contentDescription = "Custom background",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.matchParentSize().alpha(clampedOpacity),
+        )
+      } else {
+        Image(
+          painter = painterResource(id = background.drawableRes),
+          contentDescription = background.title,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.matchParentSize().alpha(clampedOpacity),
+        )
+      }
       Box(
         modifier =
           Modifier.matchParentSize()
             .background(
               Brush.verticalGradient(
-                colors = listOf(sanctuaryColors.heroScrimStart, sanctuaryColors.heroScrimEnd)
+                colors =
+                  listOf(
+                    Color(0xFF081614).copy(alpha = (0.82f * overlayFactor).coerceIn(0.10f, 0.95f)),
+                    Color(0xFF050E0D).copy(alpha = (0.95f * overlayFactor).coerceIn(0.20f, 0.98f)),
+                  )
               )
             )
       )
@@ -655,9 +1064,9 @@ private fun ShareCardLivePreview(
           val isRtl = hadith.language.isRtl
           val hadithFont = fontFamilyForHadith(hadith.language)
           val hadithLineHeight =
-            when (hadith.language) {
-              HadithLanguage.URDU -> 26.sp
-              HadithLanguage.ARABIC -> 23.sp
+            when {
+              hadith.language.usesNastaliq -> 26.sp
+              hadith.language == HadithLanguage.ARABIC -> 23.sp
               else -> 18.sp
             }
           val paragraphTextDir =

@@ -252,18 +252,24 @@ class QiblaCompassSensor(private val context: Context) {
         smoothedPitch = latestPitchDeg
         smoothedRoll = latestRollDeg
         lastRawTrueAzimuthDeg = trueAzimuth
-        smoothedJitterDeg = 3f
+        smoothedJitterDeg = 2f
         initialized = true
       } else {
         val stepDelta = angularDistanceDeg(trueAzimuth, lastRawTrueAzimuthDeg)
         lastRawTrueAzimuthDeg = trueAzimuth
-        smoothedJitterDeg = smoothedJitterDeg * 0.85f + stepDelta.coerceAtMost(35f) * 0.15f
+        smoothedJitterDeg = smoothedJitterDeg * 0.80f + stepDelta.coerceAtMost(35f) * 0.20f
 
-        val alpha = if (sensorMode == CompassSensorMode.PURE_MAGNETOMETER) 0.18 else 0.24
+        // Velocity-adaptive instant response: zero lag when turning, micro-tremor damping only when stationary (< 0.8 deg)
+        val alpha =
+          when {
+            stepDelta >= 1.8f -> 1.0
+            stepDelta >= 0.7f -> 0.88
+            else -> if (sensorMode == CompassSensorMode.PURE_MAGNETOMETER) 0.65 else 0.78
+          }
         smoothedSin = smoothedSin * (1.0 - alpha) + sin(rad) * alpha
         smoothedCos = smoothedCos * (1.0 - alpha) + cos(rad) * alpha
-        smoothedPitch = smoothedPitch * 0.78f + latestPitchDeg * 0.22f
-        smoothedRoll = smoothedRoll * 0.78f + latestRollDeg * 0.22f
+        smoothedPitch = smoothedPitch * 0.20f + latestPitchDeg * 0.80f
+        smoothedRoll = smoothedRoll * 0.20f + latestRollDeg * 0.80f
       }
 
       val smoothedDeg =
@@ -352,7 +358,7 @@ class QiblaCompassSensor(private val context: Context) {
               measuredFieldUt =
                 if (measuredFieldUt <= 0.1f) rawUt else measuredFieldUt * 0.82f + rawUt * 0.18f
 
-              val alpha = 0.25f
+              val alpha = 0.72f
               if (!hasMagnetic) {
                 System.arraycopy(event.values, 0, geomagnetic, 0, 3)
                 hasMagnetic = true
@@ -379,7 +385,7 @@ class QiblaCompassSensor(private val context: Context) {
             }
 
             Sensor.TYPE_ACCELEROMETER -> {
-              val alpha = 0.25f
+              val alpha = 0.72f
               if (!hasGravity) {
                 System.arraycopy(event.values, 0, gravity, 0, 3)
                 hasGravity = true

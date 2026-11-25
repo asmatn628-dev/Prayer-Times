@@ -14,6 +14,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.net.Uri
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -31,6 +32,11 @@ import com.example.model.PrayerType
 import com.example.ui.viewmodel.PrayerUiState
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class ShareBackgroundOption(
   val title: String,
@@ -40,6 +46,262 @@ enum class ShareBackgroundOption(
   GOLDEN_ARCH("Golden Arch", R.drawable.img_share_bg_arch_1795577930531),
   CRESCENT_NIGHT("Crescent Night", R.drawable.img_share_bg_crescent_1795577930307),
   DAWN_VALLEY("Dawn Valley", R.drawable.img_share_bg_dawn_1795577931506),
+  MADINAH_DUSK("Madinah Dusk", R.drawable.img_share_bg_madinah_1795626706491),
+  STARRY_LANTERN("Starry Lantern", R.drawable.img_share_bg_lantern_1795626707227),
+  GOLD_MOSAIC("Gold Mosaic", R.drawable.img_share_bg_mosaic_1795626709214),
+}
+
+data class SavedCustomBackground(
+  val id: String,
+  val title: String,
+  val filePath: String,
+  val source: String, // "GALLERY" or "WEB"
+)
+
+data class CuratedWebBackground(
+  val id: String,
+  val title: String,
+  val primaryUrl: String,
+  val fallbackUrl: String,
+)
+
+object ShareBackgroundStore {
+  private const val PREFS_NAME = "prayer_share_card_prefs"
+  private const val KEY_SAVED_BGS_JSON = "saved_custom_bgs_json"
+  private const val DIR_NAME = "share_backgrounds"
+
+  val curatedWebBackgrounds: List<CuratedWebBackground> =
+    listOf(
+      CuratedWebBackground(
+        id = "web_desert_stars",
+        title = "Starry Desert",
+        primaryUrl = "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1080&q=80",
+        fallbackUrl = "https://picsum.photos/seed/islamic_desert_night/1080/1480",
+      ),
+      CuratedWebBackground(
+        id = "web_mosque_arches",
+        title = "Sanctuary Arches",
+        primaryUrl = "https://images.unsplash.com/photo-1564769625905-50e93615e769?auto=format&fit=crop&w=1080&q=80",
+        fallbackUrl = "https://picsum.photos/seed/islamic_arches_gold/1080/1480",
+      ),
+      CuratedWebBackground(
+        id = "web_golden_dunes",
+        title = "Golden Dunes",
+        primaryUrl = "https://images.unsplash.com/photo-1542401886-65d6c61db217?auto=format&fit=crop&w=1080&q=80",
+        fallbackUrl = "https://picsum.photos/seed/golden_dunes_sunset/1080/1480",
+      ),
+      CuratedWebBackground(
+        id = "web_night_sky",
+        title = "Midnight Sky",
+        primaryUrl = "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1080&q=80",
+        fallbackUrl = "https://picsum.photos/seed/midnight_mountain_stars/1080/1480",
+      ),
+      CuratedWebBackground(
+        id = "web_misty_dawn",
+        title = "Fajr Horizon",
+        primaryUrl = "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1080&q=80",
+        fallbackUrl = "https://picsum.photos/seed/fajr_misty_horizon/1080/1480",
+      ),
+    )
+
+  fun loadSavedBackgrounds(context: Context): List<SavedCustomBackground> {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val rawJson = prefs.getString(KEY_SAVED_BGS_JSON, null) ?: return emptyList()
+    val result = mutableListOf<SavedCustomBackground>()
+    try {
+      val arr = JSONArray(rawJson)
+      for (i in 0 until arr.length()) {
+        val obj = arr.getJSONObject(i)
+        val filePath = obj.optString("filePath")
+        if (filePath.isNotBlank() && File(filePath).exists()) {
+          result.add(
+            SavedCustomBackground(
+              id = obj.optString("id"),
+              title = obj.optString("title", "Custom"),
+              filePath = filePath,
+              source = obj.optString("source", "GALLERY"),
+            )
+          )
+        }
+      }
+    } catch (_: Throwable) {
+      // Ignore corrupt preferences
+    }
+    return result
+  }
+
+  private fun persistList(context: Context, list: List<SavedCustomBackground>) {
+    val arr = JSONArray()
+    for (item in list) {
+      val obj =
+        JSONObject().apply {
+          put("id", item.id)
+          put("title", item.title)
+          put("filePath", item.filePath)
+          put("source", item.source)
+        }
+      arr.put(obj)
+    }
+    context
+      .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putString(KEY_SAVED_BGS_JSON, arr.toString())
+      .apply()
+  }
+
+  fun importFromGalleryUri(context: Context, uri: Uri): SavedCustomBackground? {
+    return try {
+      val rawBitmap =
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+          BitmapFactory.decodeStream(stream)
+        } ?: return null
+
+      val scaled = scaleDownIfNeeded(rawBitmap, maxDimension = 1480)
+      if (scaled != rawBitmap) rawBitmap.recycle()
+
+      val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+      val ts = System.currentTimeMillis()
+      val id = "gallery_$ts"
+      val outFile = File(dir, "$id.jpg")
+      FileOutputStream(outFile).use { fos ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+      }
+      scaled.recycle()
+
+      val existing = loadSavedBackgrounds(context).toMutableList()
+      val galleryIndex = existing.count { it.source == "GALLERY" } + 1
+      val entry =
+        SavedCustomBackground(
+          id = id,
+          title = "My Photo $galleryIndex",
+          filePath = outFile.absolutePath,
+          source = "GALLERY",
+        )
+      existing.add(0, entry)
+      persistList(context, existing)
+      entry
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  fun downloadCuratedWebBackground(
+    context: Context,
+    preset: CuratedWebBackground,
+  ): SavedCustomBackground? {
+    val existing = loadSavedBackgrounds(context).toMutableList()
+    val alreadySaved = existing.firstOrNull { it.id == preset.id && File(it.filePath).exists() }
+    if (alreadySaved != null) return alreadySaved
+
+    val bitmap =
+      fetchBitmapFromUrl(preset.primaryUrl)
+        ?: fetchBitmapFromUrl(preset.fallbackUrl)
+        ?: return null
+
+    return try {
+      val scaled = scaleDownIfNeeded(bitmap, maxDimension = 1480)
+      if (scaled != bitmap) bitmap.recycle()
+
+      val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+      val outFile = File(dir, "${preset.id}.jpg")
+      FileOutputStream(outFile).use { fos ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+      }
+      scaled.recycle()
+
+      val entry =
+        SavedCustomBackground(
+          id = preset.id,
+          title = preset.title,
+          filePath = outFile.absolutePath,
+          source = "WEB",
+        )
+      existing.removeAll { it.id == preset.id }
+      existing.add(0, entry)
+      persistList(context, existing)
+      entry
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  fun downloadRandomWebBackground(context: Context): SavedCustomBackground? {
+    val ts = System.currentTimeMillis()
+    val url = "https://picsum.photos/seed/sanctuary_$ts/1080/1480"
+    val bitmap = fetchBitmapFromUrl(url) ?: return null
+    return try {
+      val scaled = scaleDownIfNeeded(bitmap, maxDimension = 1480)
+      if (scaled != bitmap) bitmap.recycle()
+
+      val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+      val id = "web_discover_$ts"
+      val outFile = File(dir, "$id.jpg")
+      FileOutputStream(outFile).use { fos ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+      }
+      scaled.recycle()
+
+      val existing = loadSavedBackgrounds(context).toMutableList()
+      val webCount = existing.count { it.source == "WEB" } + 1
+      val entry =
+        SavedCustomBackground(
+          id = id,
+          title = "Web Scenic $webCount",
+          filePath = outFile.absolutePath,
+          source = "WEB",
+        )
+      existing.add(0, entry)
+      persistList(context, existing)
+      entry
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  fun removeSavedBackground(context: Context, id: String): List<SavedCustomBackground> {
+    val existing = loadSavedBackgrounds(context).toMutableList()
+    val target = existing.firstOrNull { it.id == id }
+    if (target != null) {
+      try {
+        File(target.filePath).delete()
+      } catch (_: Throwable) {}
+      existing.removeAll { it.id == id }
+      persistList(context, existing)
+    }
+    return existing
+  }
+
+  private fun fetchBitmapFromUrl(urlString: String): Bitmap? {
+    var conn: HttpURLConnection? = null
+    return try {
+      val url = URL(urlString)
+      conn =
+        (url.openConnection() as HttpURLConnection).apply {
+          connectTimeout = 9_000
+          readTimeout = 12_000
+          instanceFollowRedirects = true
+          setRequestProperty("User-Agent", "PrayerTimesAndroid/1.0")
+        }
+      if (conn.responseCode in 200..299) {
+        conn.inputStream.use { stream -> BitmapFactory.decodeStream(stream) }
+      } else {
+        null
+      }
+    } catch (_: Throwable) {
+      null
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  private fun scaleDownIfNeeded(src: Bitmap, maxDimension: Int): Bitmap {
+    val maxSide = maxOf(src.width, src.height)
+    if (maxSide <= maxDimension) return src
+    val ratio = maxDimension.toFloat() / maxSide.toFloat()
+    val w = (src.width * ratio).roundToInt().coerceAtLeast(1)
+    val h = (src.height * ratio).roundToInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(src, w, h, true)
+  }
 }
 
 object PrayerCardRenderer {
@@ -54,6 +316,8 @@ object PrayerCardRenderer {
     includeBikrami: Boolean,
     includeHadith: Boolean,
     includeJummahBanner: Boolean = uiState.isFriday,
+    customBackgroundFilePath: String? = null,
+    backgroundOpacity: Float = 0.45f,
   ): Boolean {
     val bitmap =
       renderCardBitmap(
@@ -64,6 +328,8 @@ object PrayerCardRenderer {
         includeBikrami = includeBikrami,
         includeHadith = includeHadith,
         includeJummahBanner = includeJummahBanner,
+        customBackgroundFilePath = customBackgroundFilePath,
+        backgroundOpacity = backgroundOpacity,
       )
     return try {
       val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
@@ -107,6 +373,8 @@ object PrayerCardRenderer {
     includeBikrami: Boolean,
     includeHadith: Boolean,
     includeJummahBanner: Boolean,
+    customBackgroundFilePath: String?,
+    backgroundOpacity: Float,
   ): Bitmap {
     val bmp = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
@@ -117,16 +385,32 @@ object PrayerCardRenderer {
     val urduTypeface = ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu) ?: Typeface.DEFAULT
     val urduBoldTypeface = ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu_bold) ?: urduTypeface
 
-    // 1. Center-cropped Background Artwork
-    val bgBitmap = BitmapFactory.decodeResource(context.resources, background.drawableRes)
+    val clampedOpacity = backgroundOpacity.coerceIn(0.05f, 1.0f)
+
+    // Base deep sanctuary backdrop
+    canvas.drawColor(Color.parseColor("#071614"))
+
+    // 1. Center-cropped Background Artwork (Custom saved image from Gallery/Web or Built-in Drawable)
+    val bgBitmap =
+      if (!customBackgroundFilePath.isNullOrBlank() && File(customBackgroundFilePath).exists()) {
+        BitmapFactory.decodeFile(customBackgroundFilePath)
+          ?: BitmapFactory.decodeResource(context.resources, background.drawableRes)
+      } else {
+        BitmapFactory.decodeResource(context.resources, background.drawableRes)
+      }
     if (bgBitmap != null) {
-      drawCenterCrop(canvas, bgBitmap, CARD_WIDTH.toFloat(), CARD_HEIGHT.toFloat())
+      drawCenterCrop(
+        canvas = canvas,
+        src = bgBitmap,
+        destW = CARD_WIDTH.toFloat(),
+        destH = CARD_HEIGHT.toFloat(),
+        alpha = (clampedOpacity * 255f).roundToInt().coerceIn(10, 255),
+      )
       bgBitmap.recycle()
-    } else {
-      canvas.drawColor(Color.parseColor("#0D2622"))
     }
 
-    // 2. Refined Dark Sanctuary Gradient Scrim for guaranteed legibility
+    // 2. Refined Dark Sanctuary Gradient Scrim scaled by backgroundOpacity for guaranteed text legibility
+    val overlayFactor = (1.0f - clampedOpacity * 0.72f).coerceIn(0.18f, 0.96f)
     val scrimPaint = Paint().apply {
       shader =
         LinearGradient(
@@ -135,10 +419,10 @@ object PrayerCardRenderer {
           0f,
           CARD_HEIGHT.toFloat(),
           intArrayOf(
-            Color.argb(185, 8, 22, 20),
-            Color.argb(155, 8, 24, 21),
-            Color.argb(205, 6, 18, 16),
-            Color.argb(238, 5, 14, 13),
+            Color.argb((210 * overlayFactor).roundToInt().coerceIn(25, 245), 8, 22, 20),
+            Color.argb((175 * overlayFactor).roundToInt().coerceIn(20, 235), 8, 24, 21),
+            Color.argb((225 * overlayFactor).roundToInt().coerceIn(35, 248), 6, 18, 16),
+            Color.argb((248 * overlayFactor).roundToInt().coerceIn(55, 252), 5, 14, 13),
           ),
           floatArrayOf(0f, 0.35f, 0.72f, 1f),
           Shader.TileMode.CLAMP,
@@ -494,25 +778,25 @@ object PrayerCardRenderer {
       val isRtl = hadith.language.isRtl
       val maxBoxHeight = (footerTop - y - 16f).coerceAtLeast(130f)
       val hadithBodyTypeface =
-        when (hadith.language) {
-          HadithLanguage.ARABIC -> arabicTypeface
-          HadithLanguage.URDU -> urduTypeface
-          HadithLanguage.HINDI -> Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-          HadithLanguage.ENGLISH -> Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+        when {
+          hadith.language == HadithLanguage.ARABIC -> arabicTypeface
+          hadith.language.usesNastaliq -> urduTypeface
+          hadith.language == HadithLanguage.HINDI -> Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+          else -> Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         }
       val hadithTitleTypeface =
-        when (hadith.language) {
-          HadithLanguage.ARABIC -> arabicBoldTypeface
-          HadithLanguage.URDU -> urduBoldTypeface
+        when {
+          hadith.language == HadithLanguage.ARABIC -> arabicBoldTypeface
+          hadith.language.usesNastaliq -> urduBoldTypeface
           else -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
       val hadithBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = softWhite
         textSize =
-          when (hadith.language) {
-            HadithLanguage.URDU -> 23f
-            HadithLanguage.ARABIC -> 26f
+          when {
+            hadith.language.usesNastaliq -> 23f
+            hadith.language == HadithLanguage.ARABIC -> 26f
             else -> 24f
           }
         typeface = hadithBodyTypeface
@@ -528,19 +812,19 @@ object PrayerCardRenderer {
           .setAlignment(Layout.Alignment.ALIGN_NORMAL)
           .setLineSpacing(
             0f,
-            when (hadith.language) {
-              HadithLanguage.URDU -> 1.24f
-              HadithLanguage.ARABIC -> 1.15f
+            when {
+              hadith.language.usesNastaliq -> 1.24f
+              hadith.language == HadithLanguage.ARABIC -> 1.15f
               else -> 1.08f
             },
           )
-          .setMaxLines(if (hadith.language == HadithLanguage.URDU) 3 else 4)
+          .setMaxLines(if (hadith.language.usesNastaliq) 3 else 4)
           .setEllipsize(android.text.TextUtils.TruncateAt.END)
           .build()
 
       // Header row has both Section Title and Hadith Reference on opposite ends so the reference never overlaps body text
-      val headerHeight = if (hadith.language == HadithLanguage.URDU) 58f else 48f
-      val bottomPad = if (hadith.language == HadithLanguage.URDU) 24f else 20f
+      val headerHeight = if (hadith.language.usesNastaliq) 58f else 48f
+      val bottomPad = if (hadith.language.usesNastaliq) 24f else 20f
       val boxHeight = (headerHeight + hadithLayout.height + bottomPad).coerceAtMost(maxBoxHeight)
       val hadithRect = RectF(margin, y, CARD_WIDTH - margin, y + boxHeight)
 
@@ -555,7 +839,7 @@ object PrayerCardRenderer {
       canvas.drawRoundRect(hadithRect, 24f, 24f, hBgPaint)
       canvas.drawRoundRect(hadithRect, 24f, 24f, hStrokePaint)
 
-      val headerBaselineY = y + if (hadith.language == HadithLanguage.URDU) 42f else 34f
+      val headerBaselineY = y + if (hadith.language.usesNastaliq) 42f else 34f
       val hTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = gold
         textSize = if (isRtl) 22f else 20f
@@ -633,7 +917,7 @@ object PrayerCardRenderer {
     return bmp
   }
 
-  private fun drawCenterCrop(canvas: Canvas, src: Bitmap, destW: Float, destH: Float) {
+  private fun drawCenterCrop(canvas: Canvas, src: Bitmap, destW: Float, destH: Float, alpha: Int = 255) {
     val scale = maxOf(destW / src.width.toFloat(), destH / src.height.toFloat())
     val dx = (destW - src.width * scale) / 2f
     val dy = (destH - src.height * scale) / 2f
@@ -641,7 +925,7 @@ object PrayerCardRenderer {
       setScale(scale, scale)
       postTranslate(dx, dy)
     }
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = alpha }
     canvas.drawBitmap(src, matrix, paint)
   }
 

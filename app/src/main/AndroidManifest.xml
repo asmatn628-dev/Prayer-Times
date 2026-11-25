@@ -54,7 +54,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Home Screen Widget -->
+        <!-- Home Screen Widget (4x2 Full) -->
         <receiver
             android:name=".widget.PrayerWidgetProvider"
             android:exported="true"
@@ -63,10 +63,27 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="com.timing.prayer.ACTION_WIDGET_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/prayer_widget_info" />
+        </receiver>
+
+        <!-- Home Screen Widget (4x1 Compact) -->
+        <receiver
+            android:name=".widget.PrayerCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="com.timing.prayer.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/prayer_widget_compact_info" />
         </receiver>
 
         <provider

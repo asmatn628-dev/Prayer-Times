@@ -269,6 +269,21 @@ object PrayerTimeCalculator {
     )
   }
 
+  fun findCurrentPrayer(
+    nowMillis: Long,
+    todaySchedule: DailyPrayerSchedule,
+    timeZoneId: String,
+  ): PrayerType {
+    val tz = TimeZone.getTimeZone(timeZoneId)
+    for (prayer in PrayerType.obligatoryPrayers.asReversed()) {
+      val targetMillis = prayerEpochMillis(todaySchedule, prayer, tz)
+      if (nowMillis >= targetMillis) {
+        return prayer
+      }
+    }
+    return PrayerType.ISHA
+  }
+
   fun prayerEpochMillis(schedule: DailyPrayerSchedule, prayer: PrayerType, tz: TimeZone): Long {
     val totalMinutes = schedule.minutesFor(prayer).roundToInt()
     val hour = (totalMinutes / 60).coerceIn(0, 23)
@@ -414,6 +429,17 @@ object PrayerTimeCalculator {
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+  }
+
+  fun formatRemainingWithoutSeconds(millisRemaining: Long): String {
+    val totalMinutes = max(0L, (millisRemaining + 59_999L) / 60_000L)
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return when {
+      hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+      hours > 0L -> "${hours}h"
+      else -> "${minutes}m"
+    }
   }
 
   /**

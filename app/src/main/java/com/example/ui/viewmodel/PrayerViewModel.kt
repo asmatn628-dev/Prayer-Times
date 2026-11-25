@@ -62,6 +62,7 @@ data class PrayerUiState(
   val nowEpochMillis: Long = System.currentTimeMillis(),
   val todaySchedule: DailyPrayerSchedule? = null,
   val tomorrowSchedule: DailyPrayerSchedule? = null,
+  val currentPrayer: PrayerType = PrayerType.FAJR,
   val nextPrayer: NextPrayerInfo? = null,
   val countdownText: String = "00:00:00",
   val activeOrNextJamat: JamatInfo? = null,
@@ -226,6 +227,13 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             hijriDayAdjustment = hijriAdjustment,
           )
 
+        val currentPrayer =
+          PrayerTimeCalculator.findCurrentPrayer(
+            nowMillis = nowMillis,
+            todaySchedule = today,
+            timeZoneId = settings.location.timeZoneId,
+          )
+
         val next =
           PrayerTimeCalculator.findNextPrayer(
             nowMillis = nowMillis,
@@ -325,6 +333,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           nowEpochMillis = nowMillis,
           todaySchedule = today,
           tomorrowSchedule = tomorrow,
+          currentPrayer = currentPrayer,
           nextPrayer = next,
           countdownText = countdown,
           activeOrNextJamat = jamatInfo,
@@ -364,6 +373,20 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         PrayerNotificationManager.updatePersistentPanel(appContext, settings)
         PrayerWidgetProvider.updateAllWidgets(appContext, settings)
       }
+    }
+    viewModelScope.launch {
+      uiState
+        .combine(MutableStateFlow(Unit)) { state, _ ->
+          val minuteBucket = state.nowEpochMillis / 60_000L
+          Triple(state.settings, state.currentPrayer to state.nextPrayer?.prayerType, minuteBucket)
+        }
+        .distinctUntilChanged { old, new ->
+          old.second == new.second && old.third == new.third
+        }
+        .collect { (settings, _, _) ->
+          PrayerNotificationManager.updatePersistentPanel(appContext, settings)
+          PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+        }
     }
     viewModelScope.launch {
       repository.hadithOffsetFlow.collect { (savedDate, savedStep) ->

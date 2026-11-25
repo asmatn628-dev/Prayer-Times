@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -31,9 +33,11 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,9 +55,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
@@ -64,6 +70,7 @@ import com.example.model.PrayerType
 import com.example.model.ThemeMode
 import com.example.ui.theme.formatHadithLanguageLabel
 import com.example.ui.viewmodel.PrayerUiState
+import com.example.widget.PrayerCompactWidgetProvider
 import com.example.widget.PrayerWidgetProvider
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -494,58 +501,237 @@ fun SettingsScreen(
         }
       }
 
-      // Home Screen Widget card
+      // Home Screen Widget card (4x2 Full & 4x1 Compact)
       item {
-        SectionLabel("Home Screen Widget")
+        SectionLabel("Home Screen Widgets")
         Spacer(modifier = Modifier.height(8.dp))
         Surface(
-          shape = RoundedCornerShape(20.dp),
+          shape = RoundedCornerShape(22.dp),
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("settings_widget_banner"),
         ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Outlined.Widgets,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Text(
-                text = "Prayer Times Widget",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+              ) {
+                Box(
+                  modifier =
+                    Modifier.size(40.dp)
+                      .clip(RoundedCornerShape(12.dp))
+                      .background(MaterialTheme.colorScheme.primaryContainer),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Widgets,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                  Text(
+                    text = "Prayer Times Widgets",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = "Current label · Next & Jamat countdown · Refresh icon",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(12.dp),
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "Live Sync",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
+                }
+              }
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-              text = "Add the 4x2 Prayer Times widget to your home screen for instant offline access to all 5 daily timings in light or dark mode.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-              Spacer(modifier = Modifier.height(12.dp))
-              OutlinedButton(
+
+            // Two Widget Style Preview Cards (4x2 Full & 4x1 Compact)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.weight(1f),
+              ) {
+                Column(
+                  modifier = Modifier.padding(10.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "4×2 Full Card",
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    ) {
+                      Text(
+                        text = "4×2",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  Text(
+                    text = "City, Hijri date, Current & Next prayer, Jamat remaining time, and all 5 timings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.weight(1f),
+              ) {
+                Column(
+                  modifier = Modifier.padding(10.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "4×1 Compact",
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    ) {
+                      Text(
+                        text = "4×1",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  Text(
+                    text = "Sleek 1-row strip with Next & Jamat remaining time, all 5 prayers, and Refresh button.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+
+            // Action Buttons: Add 4x2 and Add 4x1
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Button(
                 onClick = {
                   val appWidgetManager = AppWidgetManager.getInstance(context)
                   val provider = ComponentName(context, PrayerWidgetProvider::class.java)
-                  if (appWidgetManager.isRequestPinAppWidgetSupported) {
+                  if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      appWidgetManager.isRequestPinAppWidgetSupported
+                  ) {
                     appWidgetManager.requestPinAppWidget(provider, null, null)
                   } else {
                     Toast.makeText(
                         context,
-                        "Long-press your home screen and select Widgets -> Prayer Times.",
+                        "Long-press your home screen and select Widgets -> Prayer Times (4×2).",
                         Toast.LENGTH_LONG,
                       )
                       .show()
                   }
                 },
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("pin_widget_button"),
+                modifier = Modifier.weight(1f).testTag("pin_widget_button"),
               ) {
-                Text("Add to Home Screen")
+                Icon(
+                  imageVector = Icons.Outlined.Widgets,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add 4x2", fontWeight = FontWeight.SemiBold)
+              }
+
+              OutlinedButton(
+                onClick = {
+                  val appWidgetManager = AppWidgetManager.getInstance(context)
+                  val provider = ComponentName(context, PrayerCompactWidgetProvider::class.java)
+                  if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      appWidgetManager.isRequestPinAppWidgetSupported
+                  ) {
+                    appWidgetManager.requestPinAppWidget(provider, null, null)
+                  } else {
+                    Toast.makeText(
+                        context,
+                        "Long-press your home screen and select Widgets -> Prayer Times (4×1 Compact).",
+                        Toast.LENGTH_LONG,
+                      )
+                      .show()
+                  }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).testTag("pin_compact_widget_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Widgets,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add 4x1", fontWeight = FontWeight.SemiBold)
               }
             }
           }

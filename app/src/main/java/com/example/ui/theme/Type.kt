@@ -32,11 +32,10 @@ val UrduFontFamily =
   )
 
 fun fontFamilyForHadith(language: HadithLanguage): FontFamily? =
-  when (language) {
-    HadithLanguage.ARABIC -> ArabicFontFamily
-    HadithLanguage.URDU -> UrduFontFamily
-    HadithLanguage.ENGLISH,
-    HadithLanguage.HINDI -> null
+  when {
+    language == HadithLanguage.ARABIC -> ArabicFontFamily
+    language.usesNastaliq -> UrduFontFamily
+    else -> null
   }
 
 fun formatArabicUrduMonthAnnotated(arabicAndUrdu: String): AnnotatedString =

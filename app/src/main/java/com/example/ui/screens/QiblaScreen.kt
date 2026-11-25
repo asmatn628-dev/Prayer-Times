@@ -94,21 +94,13 @@ fun QiblaScreen(
   val textMeasurer = rememberTextMeasurer()
   var showCalibrationDialog by remember { mutableStateOf(false) }
 
-  // Continuous unwrapped compass azimuth to prevent 359->0 snap
-  var unwrappedAzimuth by remember { mutableFloatStateOf(0f) }
-  LaunchedEffect(compass.trueNorthAzimuthDeg) {
-    val target = compass.trueNorthAzimuthDeg
-    val currentMod = ((unwrappedAzimuth % 360f) + 360f) % 360f
-    val delta = (((target - currentMod) + 540f) % 360f + 360f) % 360f - 180f
-    unwrappedAzimuth += delta
-  }
-
-  val animatedAzimuth by
-    animateFloatAsState(
-      targetValue = if (compass.hasCompassSensor) unwrappedAzimuth else 0f,
-      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-      label = "compass_azimuth",
-    )
+  // Synchronous continuous unwrapped compass azimuth for instant zero-lag response
+  val unwrappedState = remember { FloatArray(1) }
+  val targetAzimuth = if (compass.hasCompassSensor) compass.trueNorthAzimuthDeg else 0f
+  val currentMod = ((unwrappedState[0] % 360f) + 360f) % 360f
+  val delta = (((targetAzimuth - currentMod) + 540f) % 360f + 360f) % 360f - 180f
+  unwrappedState[0] += delta
+  val animatedAzimuth = unwrappedState[0]
 
   val signedDelta =
     if (compass.hasCompassSensor) {

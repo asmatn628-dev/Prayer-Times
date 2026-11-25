@@ -89,11 +89,14 @@ enum class HadithLanguage(
   val nativeLabel: String,
   val sectionTitle: String,
   val isRtl: Boolean,
+  val usesNastaliq: Boolean = false,
 ) {
-  ENGLISH("en", "English", "English", "HADITH OF THE DAY", false),
-  ARABIC("ar", "Arabic", "العربية", "حديث اليوم", true),
-  URDU("ur", "Urdu", "اردو", "آج کی حدیث", true),
-  HINDI("hi", "Hindi", "हिन्दी", "आज की हदीस", false);
+  ENGLISH("en", "English", "English", "HADITH OF THE DAY", false, false),
+  ARABIC("ar", "Arabic", "العربية", "حديث اليوم", true, false),
+  URDU("ur", "Urdu", "اردو", "آج کی حدیث", true, true),
+  PUNJABI("pa", "Punjabi", "پنجابی", "اج دی حدیث", true, true),
+  SARAIKI("skr", "Saraiki", "سرائیکی", "اج دی حدیث", true, true),
+  HINDI("hi", "Hindi", "हिन्दी", "आज की हदीस", false, false);
 
   companion object {
     fun fromCode(code: String?): HadithLanguage =

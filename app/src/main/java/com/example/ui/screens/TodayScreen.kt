@@ -579,7 +579,7 @@ fun TodayScreen(
       if (schedule != null) {
         items(PrayerType.entries, key = { it.name }) { prayer ->
           val isFridayJumuah = uiState.isFriday && prayer == PrayerType.DHUHR
-          val isNext = next != null && !next.isTomorrow && next.prayerType == prayer
+          val isCurrent = prayer == uiState.currentPrayer
           val alertConfig = settings.alertFor(prayer)
           val timeText =
             PrayerTimeCalculator.formatMinutes(
@@ -625,7 +625,7 @@ fun TodayScreen(
             arabicTitleOverride = if (isFridayJumuah) "الجمعة" else null,
             jamatLabelPrefix = if (isFridayJumuah) "Jumu'ah Jamat" else "Jamat",
             timeText = timeText,
-            isNext = isNext,
+            isCurrent = isCurrent,
             isInJamatWindow = isInJamatWindow,
             isPassed = isPassed,
             alertEnabled = alertConfig.enabled,
@@ -705,9 +705,9 @@ private fun DailyHadithDashboardCard(
   val isRtl = hadith.language.isRtl
   val hadithFont = fontFamilyForHadith(hadith.language)
   val hadithLineHeight =
-    when (hadith.language) {
-      HadithLanguage.URDU -> 30.sp
-      HadithLanguage.ARABIC -> 26.sp
+    when {
+      hadith.language.usesNastaliq -> 30.sp
+      hadith.language == HadithLanguage.ARABIC -> 26.sp
       else -> 21.sp
     }
 
@@ -747,7 +747,7 @@ private fun DailyHadithDashboardCard(
                   MaterialTheme.typography.labelLarge.copy(
                     fontFamily = hadithFont ?: MaterialTheme.typography.labelLarge.fontFamily,
                     fontSize = if (isRtl) 15.sp else 12.sp,
-                    lineHeight = if (hadith.language == HadithLanguage.URDU) 26.sp else 18.sp,
+                    lineHeight = if (hadith.language.usesNastaliq) 26.sp else 18.sp,
                     textDirection = paragraphTextDir,
                   ),
                 fontWeight = FontWeight.Bold,
@@ -797,7 +797,7 @@ private fun DailyHadithDashboardCard(
               MaterialTheme.typography.labelMedium.copy(
                 fontFamily = hadithFont ?: MaterialTheme.typography.labelMedium.fontFamily,
                 fontSize = if (isRtl) 13.sp else 12.sp,
-                lineHeight = if (hadith.language == HadithLanguage.URDU) 24.sp else 16.sp,
+                lineHeight = if (hadith.language.usesNastaliq) 24.sp else 16.sp,
                 textDirection = paragraphTextDir,
               ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -960,7 +960,7 @@ private fun JumuahTimingBannerCard(
 private fun PrayerRowCard(
   prayer: PrayerType,
   timeText: String,
-  isNext: Boolean,
+  isCurrent: Boolean,
   isInJamatWindow: Boolean,
   isPassed: Boolean,
   alertEnabled: Boolean,
@@ -982,7 +982,7 @@ private fun PrayerRowCard(
       targetValue =
         when {
           isInJamatWindow -> MaterialTheme.colorScheme.tertiaryContainer
-          isNext -> MaterialTheme.colorScheme.primaryContainer
+          isCurrent -> MaterialTheme.colorScheme.primaryContainer
           else -> MaterialTheme.colorScheme.surface
         },
       label = "prayer_row_container",
@@ -990,27 +990,27 @@ private fun PrayerRowCard(
   val borderColor =
     when {
       isInJamatWindow -> sanctuaryColors.goldAccent
-      isNext -> MaterialTheme.colorScheme.primary
+      isCurrent -> MaterialTheme.colorScheme.primary
       else -> MaterialTheme.colorScheme.outlineVariant
     }
   val titleColor =
     when {
       isInJamatWindow -> MaterialTheme.colorScheme.onTertiaryContainer
-      isNext -> MaterialTheme.colorScheme.onPrimaryContainer
+      isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer
       else -> MaterialTheme.colorScheme.onSurface
     }
   val subColor =
     when {
       isInJamatWindow -> MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-      isNext -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+      isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
       else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-  val contentAlpha = if (isPassed && !isNext && !isInJamatWindow) 0.65f else 1f
+  val contentAlpha = if (isPassed && !isCurrent && !isInJamatWindow) 0.65f else 1f
 
   Surface(
     shape = RoundedCornerShape(20.dp),
     color = containerColor,
-    border = BorderStroke(if (isNext || isInJamatWindow) 1.5.dp else 1.dp, borderColor),
+    border = BorderStroke(if (isCurrent || isInJamatWindow) 1.5.dp else 1.dp, borderColor),
     modifier =
       Modifier.fillMaxWidth()
         .alpha(contentAlpha)
@@ -1028,7 +1028,7 @@ private fun PrayerRowCard(
             Modifier.size(38.dp)
               .clip(RoundedCornerShape(12.dp))
               .background(
-                if (isNext || isInJamatWindow) {
+                if (isCurrent || isInJamatWindow) {
                   MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                 } else {
                   MaterialTheme.colorScheme.surfaceVariant
@@ -1040,7 +1040,7 @@ private fun PrayerRowCard(
             imageVector = prayerIcon(prayer),
             contentDescription = null,
             tint =
-              if (isNext || isInJamatWindow) MaterialTheme.colorScheme.primary
+              if (isCurrent || isInJamatWindow) MaterialTheme.colorScheme.primary
               else MaterialTheme.colorScheme.secondary,
             modifier = Modifier.size(20.dp),
           )
@@ -1062,14 +1062,37 @@ private fun PrayerRowCard(
                 append(arabicTitleOverride ?: prayer.arabicName)
               }
             }
-          Text(
-            text = prayerTitleLine,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (isNext || isInJamatWindow) FontWeight.Bold else FontWeight.SemiBold,
-            color = titleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = prayerTitleLine,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = if (isCurrent || isInJamatWindow) FontWeight.Bold else FontWeight.SemiBold,
+              color = titleColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            if (isCurrent) {
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("prayer_current_badge_${prayer.name.lowercase()}"),
+              ) {
+                Text(
+                  text = "Current",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                  maxLines = 1,
+                  softWrap = false,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+              }
+            }
+          }
           if (prayer.isObligatory) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
@@ -1099,7 +1122,7 @@ private fun PrayerRowCard(
         Text(
           text = timeText,
           style = TabularTimeStyle,
-          fontWeight = if (isNext || isInJamatWindow) FontWeight.Bold else FontWeight.Medium,
+          fontWeight = if (isCurrent || isInJamatWindow) FontWeight.Bold else FontWeight.Medium,
           color = titleColor,
         )
 
@@ -1113,7 +1136,7 @@ private fun PrayerRowCard(
               imageVector =
                 when {
                   !alertEnabled -> Icons.Filled.NotificationsOff
-                  isNext -> Icons.Filled.Notifications
+                  isCurrent -> Icons.Filled.Notifications
                   else -> Icons.Outlined.Notifications
                 },
               contentDescription = "Toggle ${prayer.displayName} alert",

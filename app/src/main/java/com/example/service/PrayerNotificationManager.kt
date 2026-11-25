@@ -11,6 +11,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -27,8 +28,9 @@ import java.util.TimeZone
 object PrayerNotificationManager {
   const val ONGOING_PANEL_NOTIFICATION_ID = 1001
   private const val ONGOING_CHANNEL_ID = "ongoing_prayer_panel"
+  private const val NOTIFICATION_BRAND_COLOR = 0xFF0F4C3A.toInt()
 
-  fun channelIdForSound(sound: AdhanSound): String = "adhan_alert_${sound.id}"
+  fun channelIdForSound(sound: AdhanSound): String = "adhan_alert_v2_${sound.id}"
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -49,14 +51,20 @@ object PrayerNotificationManager {
         }
     nm.createNotificationChannel(ongoingChannel)
 
-    // Create dedicated channels per AdhanSound so each prayer can have its own custom Adhan alert
+    // Create dedicated channels per AdhanSound with USAGE_ALARM so alerts play at full volume
     val audioAttrs =
       AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
     for (sound in AdhanSound.entries) {
+      // Clean up legacy quiet v1 channel if present so Android registers the boosted v2 channel
+      try {
+        nm.deleteNotificationChannel("adhan_alert_${sound.id}")
+      } catch (_: Throwable) {
+        // Ignore
+      }
       val importance =
         if (sound == AdhanSound.SILENT) {
           NotificationManager.IMPORTANCE_DEFAULT
@@ -136,6 +144,7 @@ object PrayerNotificationManager {
     val builder =
       NotificationCompat.Builder(context, channelIdForSound(sound))
         .setSmallIcon(R.drawable.ic_stat_prayer)
+        .setColor(NOTIFICATION_BRAND_COLOR)
         .setContentTitle(title)
         .setContentText(subtitle)
         .setContentIntent(contentPendingIntent)
@@ -175,8 +184,9 @@ object PrayerNotificationManager {
     }
     ensureChannels(context)
 
+    val nowMillis = System.currentTimeMillis()
     val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
-    val nowCal = Calendar.getInstance(tz)
+    val nowCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
     val hijriAdj = settings.effectiveHijriAdjustment()
     val today =
       PrayerTimeCalculator.calculateDay(
@@ -206,14 +216,33 @@ object PrayerNotificationManager {
         hijriDayAdjustment = hijriAdj,
       )
 
+    val currentPrayer =
+      PrayerTimeCalculator.findCurrentPrayer(
+        nowMillis = nowMillis,
+        todaySchedule = today,
+        timeZoneId = settings.location.timeZoneId,
+      )
+
     val next =
       PrayerTimeCalculator.findNextPrayer(
-        nowMillis = System.currentTimeMillis(),
+        nowMillis = nowMillis,
         todaySchedule = today,
         tomorrowSchedule = tomorrow,
         timeZoneId = settings.location.timeZoneId,
         use24HourFormat = settings.use24HourFormat,
       )
+    val nextRemaining =
+      PrayerTimeCalculator.formatRemainingWithoutSeconds(next.targetEpochMillis - nowMillis)
+
+    val jamatInfo =
+      PrayerTimeCalculator.findActiveOrNextJamat(
+        nowMillis = nowMillis,
+        todaySchedule = today,
+        tomorrowSchedule = tomorrow,
+        settings = settings,
+      )
+    val jamatRemaining =
+      PrayerTimeCalculator.formatRemainingWithoutSeconds(jamatInfo.jamatEpochMillis - nowMillis)
 
     val fajrStr = PrayerTimeCalculator.formatMinutes(today.fajrMinutes, settings.use24HourFormat)
     val dhuhrStr = PrayerTimeCalculator.formatMinutes(today.dhuhrMinutes, settings.use24HourFormat)
@@ -221,10 +250,38 @@ object PrayerNotificationManager {
     val maghribStr = PrayerTimeCalculator.formatMinutes(today.maghribMinutes, settings.use24HourFormat)
     val ishaStr = PrayerTimeCalculator.formatMinutes(today.ishaMinutes, settings.use24HourFormat)
 
-    val remoteViews =
+    val cityHijriHeader = "${settings.location.cityName} · ${today.hijriDateText}"
+    val currentText = "Current: ${currentPrayer.displayName}"
+    val nextText = "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $nextRemaining)"
+    val jamatText =
+      if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
+        "Jamat: ${jamatInfo.prayerType.displayName} ${jamatInfo.formattedTime} (in $jamatRemaining)"
+      } else {
+        "Jamat: ${jamatInfo.formattedTime} (in $jamatRemaining)"
+      }
+
+    val collapsedViews =
+      RemoteViews(context.packageName, R.layout.notification_prayer_panel_collapsed).apply {
+        setTextViewText(R.id.notif_collapsed_city_hijri, cityHijriHeader)
+        setTextViewText(R.id.notif_collapsed_current, currentText)
+        setTextViewText(R.id.notif_collapsed_next, nextText)
+        setTextViewText(R.id.notif_collapsed_jamat, jamatText)
+        setViewVisibility(
+          R.id.notif_collapsed_jamat,
+          if (settings.showJamatTimings) View.VISIBLE else View.GONE,
+        )
+      }
+
+    val expandedViews =
       RemoteViews(context.packageName, R.layout.notification_prayer_panel).apply {
-        setTextViewText(R.id.notif_city, "${settings.location.cityName} · ${today.hijriDateText}")
-        setTextViewText(R.id.notif_next, "Next: ${next.prayerType.displayName} ${next.formattedTime}")
+        setTextViewText(R.id.notif_city, cityHijriHeader)
+        setTextViewText(R.id.notif_current, currentText)
+        setTextViewText(R.id.notif_next, nextText)
+        setTextViewText(R.id.notif_jamat, jamatText)
+        setViewVisibility(
+          R.id.notif_jamat,
+          if (settings.showJamatTimings) View.VISIBLE else View.GONE,
+        )
         setTextViewText(R.id.notif_time_fajr, fajrStr)
         setTextViewText(R.id.notif_time_dhuhr, dhuhrStr)
         setTextViewText(R.id.notif_time_asr, asrStr)
@@ -233,15 +290,18 @@ object PrayerNotificationManager {
 
         val colMap =
           mapOf(
-            PrayerType.FAJR to R.id.notif_col_fajr,
-            PrayerType.DHUHR to R.id.notif_col_dhuhr,
-            PrayerType.ASR to R.id.notif_col_asr,
-            PrayerType.MAGHRIB to R.id.notif_col_maghrib,
-            PrayerType.ISHA to R.id.notif_col_isha,
+            PrayerType.FAJR to (R.id.notif_col_fajr to R.id.notif_tag_fajr),
+            PrayerType.DHUHR to (R.id.notif_col_dhuhr to R.id.notif_tag_dhuhr),
+            PrayerType.ASR to (R.id.notif_col_asr to R.id.notif_tag_asr),
+            PrayerType.MAGHRIB to (R.id.notif_col_maghrib to R.id.notif_tag_maghrib),
+            PrayerType.ISHA to (R.id.notif_col_isha to R.id.notif_tag_isha),
           )
-        for ((type, viewId) in colMap) {
-          val bg = if (!next.isTomorrow && type == next.prayerType) R.drawable.widget_highlight_bg else 0
-          setInt(viewId, "setBackgroundResource", bg)
+        for ((type, ids) in colMap) {
+          val (colViewId, tagViewId) = ids
+          val isCurrent = type == currentPrayer
+          val bg = if (isCurrent) R.drawable.widget_highlight_bg else 0
+          setInt(colViewId, "setBackgroundResource", bg)
+          setViewVisibility(tagViewId, if (isCurrent) View.VISIBLE else View.INVISIBLE)
         }
       }
 
@@ -257,16 +317,22 @@ object PrayerNotificationManager {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val summaryLine = "Fajr $fajrStr · Dhuhr $dhuhrStr · Asr $asrStr · Maghrib $maghribStr · Isha $ishaStr"
+    val fallbackContentText =
+      if (settings.showJamatTimings) {
+        "$currentText · $nextText · $jamatText"
+      } else {
+        "$currentText · $nextText"
+      }
 
     val notification =
       NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_stat_prayer)
-        .setContentTitle("${settings.location.cityName} · Next: ${next.prayerType.displayName} (${next.formattedTime})")
-        .setContentText(summaryLine)
+        .setColor(NOTIFICATION_BRAND_COLOR)
+        .setContentTitle(cityHijriHeader)
+        .setContentText(fallbackContentText)
         .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-        .setCustomContentView(remoteViews)
-        .setCustomBigContentView(remoteViews)
+        .setCustomContentView(collapsedViews)
+        .setCustomBigContentView(expandedViews)
         .setContentIntent(pendingIntent)
         .setOngoing(true)
         .setOnlyAlertOnce(true)

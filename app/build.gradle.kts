@@ -12,8 +12,10 @@ android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
+  val isFastTest = project.findProperty("fastTest")?.toString()?.toBoolean() == true
+
   defaultConfig {
-    applicationId = "com.timing.prayer"
+    applicationId = if (isFastTest) "com.timing.prayertest" else "com.timing.prayer"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -39,8 +41,6 @@ android {
       keyPassword = "android"
     }
   }
-
-  val isFastTest = project.findProperty("fastTest")?.toString()?.toBoolean() == true
 
   buildTypes {
     release {

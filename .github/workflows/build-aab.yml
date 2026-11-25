@@ -178,6 +178,7 @@ jobs:
             else
               echo "Fast Test mode: skipping auto versionName bump to preserve Gradle build cache"
             fi
+            echo "Fast Test mode: using applicationId=com.timing.prayertest"
           else
             if [ -n "$OVERRIDE_CODE" ]; then
               NEW_VERSION_CODE="$OVERRIDE_CODE"
@@ -190,7 +191,7 @@ jobs:
               NEW_PATCH=$((10 + GITHUB_RUN_NUMBER))
               NEW_VERSION_NAME="1.0.${NEW_PATCH}"
             fi
-            echo "Production mode: setting versionCode=$NEW_VERSION_CODE and versionName=$NEW_VERSION_NAME"
+            echo "Production mode: setting applicationId=com.timing.prayer, versionCode=$NEW_VERSION_CODE and versionName=$NEW_VERSION_NAME"
             sed -i "s/versionCode = [0-9]\+/versionCode = ${NEW_VERSION_CODE}/" app/build.gradle.kts
             sed -i "s/versionName = \"[^\"]*\"/versionName = \"${NEW_VERSION_NAME}\"/" app/build.gradle.kts
           fi

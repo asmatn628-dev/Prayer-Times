@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Prayer Times</string>
-    <string name="widget_description">Quick view of today\'s 5 daily prayer timings and upcoming Salah</string>
+    <string name="widget_description">Quick view of today\'s 5 daily prayer timings, current Salah, and Jamat remaining time</string>
+    <string name="widget_compact_label">Prayer Times (4×1 Compact)</string>
+    <string name="widget_compact_description">Compact 4×1 strip with next prayer &amp; Jamat remaining time, all 5 daily prayers, and instant refresh button</string>
     <string name="nav_today">Today</string>
     <string name="nav_qibla">Qibla</string>
     <string name="nav_tasbeeh">Tasbeeh</string>
