@@ -18,10 +18,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.LocationOn
@@ -35,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -50,14 +54,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.OfflineCitiesDirectory
+import com.example.domain.PrayerTimeCalculator
 import com.example.model.AdhanSound
+import com.example.model.DailyPrayerSchedule
+import com.example.model.JamatConfig
 import com.example.model.OfflineCity
 import com.example.model.PrayerAlertConfig
+import com.example.model.PrayerSettings
 import com.example.model.PrayerType
 import com.example.model.SavedLocation
+import com.example.ui.theme.TabularTimeStyle
+import java.util.Locale
+import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -458,4 +471,459 @@ fun PrayerAlertEditorSheet(
       }
     }
   }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun JamatEditorSheet(
+  prayerType: PrayerType,
+  config: JamatConfig,
+  schedule: DailyPrayerSchedule?,
+  use24HourFormat: Boolean,
+  onConfigChanged: (JamatConfig) -> Unit,
+  onResetDefault: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val quickOffsets = listOf(0, 5, 10, 15, 20, 30)
+
+  val previewTime =
+    if (schedule != null) {
+      PrayerTimeCalculator.formatMinutes(
+        PrayerTimeCalculator.jamatMinutesFor(schedule, prayerType, config),
+        use24HourFormat,
+      )
+    } else {
+      "--:--"
+    }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 28.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column {
+          Text(
+            text = "${prayerType.displayName} Jamat",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text = "Mosque congregation time · no notification sent",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+          Text(
+            text = previewTime,
+            style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+          selected = !config.useFixedTime,
+          onClick = { onConfigChanged(config.copy(useFixedTime = false)) },
+          label = { Text("After Start (+min)") },
+          modifier = Modifier.testTag("jamat_mode_relative"),
+        )
+        FilterChip(
+          selected = config.useFixedTime,
+          onClick = {
+            val baseMins =
+              schedule?.let {
+                PrayerTimeCalculator.jamatMinutesFor(it, prayerType, config).toInt()
+              } ?: (config.fixedHour * 60 + config.fixedMinute)
+            val norm = ((baseMins % 1440) + 1440) % 1440
+            onConfigChanged(
+              config.copy(
+                useFixedTime = true,
+                fixedHour = norm / 60,
+                fixedMinute = norm % 60,
+              )
+            )
+          },
+          label = { Text("Fixed Mosque Time") },
+          modifier = Modifier.testTag("jamat_mode_fixed"),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+
+      if (!config.useFixedTime) {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = MaterialTheme.colorScheme.surface,
+          tonalElevation = 1.dp,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            OutlinedIconButton(
+              onClick = {
+                onConfigChanged(config.copy(offsetMinutes = (config.offsetMinutes - 1).coerceAtLeast(0)))
+              },
+              modifier = Modifier.size(48.dp).testTag("jamat_offset_minus"),
+            ) {
+              Icon(imageVector = Icons.Filled.Remove, contentDescription = "Decrease minutes")
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = if (config.offsetMinutes == 0) "Exact" else "+${config.offsetMinutes} min",
+                style = TabularTimeStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = "after ${prayerType.displayName} start",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+
+            OutlinedIconButton(
+              onClick = {
+                onConfigChanged(config.copy(offsetMinutes = (config.offsetMinutes + 1).coerceAtMost(120)))
+              },
+              modifier = Modifier.size(48.dp).testTag("jamat_offset_plus"),
+            ) {
+              Icon(imageVector = Icons.Filled.Add, contentDescription = "Increase minutes")
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          quickOffsets.forEach { mins ->
+            FilterChip(
+              selected = config.offsetMinutes == mins,
+              onClick = { onConfigChanged(config.copy(offsetMinutes = mins)) },
+              label = { Text(if (mins == 0) "Exact" else "+${mins}m") },
+              modifier = Modifier.testTag("jamat_preset_$mins"),
+            )
+          }
+        }
+      } else {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = MaterialTheme.colorScheme.surface,
+          tonalElevation = 1.dp,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text("Hour", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Spacer(modifier = Modifier.height(6.dp))
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedIconButton(
+                  onClick = { onConfigChanged(config.copy(fixedHour = (config.fixedHour + 23) % 24)) },
+                  modifier = Modifier.size(48.dp),
+                ) { Icon(Icons.Filled.Remove, contentDescription = "Previous hour") }
+                Text(
+                  text = String.format(Locale.US, "%02d", config.fixedHour),
+                  style = TabularTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                  modifier = Modifier.padding(horizontal = 10.dp),
+                )
+                OutlinedIconButton(
+                  onClick = { onConfigChanged(config.copy(fixedHour = (config.fixedHour + 1) % 24)) },
+                  modifier = Modifier.size(48.dp),
+                ) { Icon(Icons.Filled.Add, contentDescription = "Next hour") }
+              }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text("Minute", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Spacer(modifier = Modifier.height(6.dp))
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedIconButton(
+                  onClick = { onConfigChanged(config.copy(fixedMinute = (config.fixedMinute + 59) % 60)) },
+                  modifier = Modifier.size(48.dp),
+                ) { Icon(Icons.Filled.Remove, contentDescription = "Previous minute") }
+                Text(
+                  text = String.format(Locale.US, "%02d", config.fixedMinute),
+                  style = TabularTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                  modifier = Modifier.padding(horizontal = 10.dp),
+                )
+                OutlinedIconButton(
+                  onClick = { onConfigChanged(config.copy(fixedMinute = (config.fixedMinute + 1) % 60)) },
+                  modifier = Modifier.size(48.dp),
+                ) { Icon(Icons.Filled.Add, contentDescription = "Next minute") }
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(18.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TextButton(onClick = onResetDefault, modifier = Modifier.testTag("jamat_reset_single")) {
+          Text("Reset Default")
+        }
+        Button(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.testTag("jamat_done_button"),
+        ) {
+          Text("Done")
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MosqueJamatOverviewSheet(
+  settings: PrayerSettings,
+  schedule: DailyPrayerSchedule?,
+  nowMillis: Long,
+  onToggleShowJamat: (Boolean) -> Unit,
+  onEditPrayerJamat: (PrayerType) -> Unit,
+  onResetAllDefaults: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val tz = remember(settings.location.timeZoneId) { TimeZone.getTimeZone(settings.location.timeZoneId) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 26.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Mosque,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Local Mosque Jamat",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text = "Tap any prayer to customize your mosque timing",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(
+          checked = settings.showJamatTimings,
+          onCheckedChange = onToggleShowJamat,
+          modifier = Modifier.testTag("sheet_show_jamat_switch"),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
+            val cfg = settings.jamatFor(prayer)
+            val jamatTimeStr =
+              if (schedule != null) {
+                PrayerTimeCalculator.formatMinutes(
+                  PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, cfg),
+                  settings.use24HourFormat,
+                )
+              } else {
+                "--:--"
+              }
+            val remainingLabel =
+              if (schedule != null) {
+                val epoch = PrayerTimeCalculator.jamatEpochMillis(schedule, prayer, cfg, tz)
+                val diff = epoch - nowMillis
+                if (diff > 0L) {
+                  val mins = diff / 60_000L
+                  if (mins >= 60L) "in ${mins / 60}h ${mins % 60}m" else "in ${mins}m"
+                } else {
+                  "Passed"
+                }
+              } else {
+                ""
+              }
+
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable { onEditPrayerJamat(prayer) }
+                  .padding(horizontal = 16.dp, vertical = 14.dp)
+                  .testTag("overview_jamat_${prayer.name.lowercase()}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = prayer.displayName,
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text =
+                    when {
+                      cfg.useFixedTime -> "Fixed mosque time"
+                      cfg.offsetMinutes == 0 -> "Exact at start time"
+                      else -> "+${cfg.offsetMinutes} min after start"
+                    },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Column(horizontalAlignment = Alignment.End) {
+                Text(
+                  text = jamatTimeStr,
+                  style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.primary,
+                )
+                if (remainingLabel.isNotEmpty()) {
+                  Text(
+                    text = remainingLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+            if (idx < PrayerType.obligatoryPrayers.lastIndex) {
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        TextButton(onClick = onResetAllDefaults, modifier = Modifier.testTag("overview_reset_jamat")) {
+          Text("Reset Defaults (+15m / Maghrib Exact)")
+        }
+        Button(onClick = onDismiss, shape = RoundedCornerShape(14.dp)) {
+          Text("Done")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun HijriAdjustmentDialog(
+  settings: PrayerSettings,
+  currentHijriDisplay: String,
+  onSelectAuto: () -> Unit,
+  onSelectManualOffset: (Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val authority = settings.effectiveHijriAuthority()
+  val options: List<Pair<Int?, String>> =
+    listOf(
+      null to "Auto by Location (${authority.displayName})",
+      -2 to "Manual: -2 days",
+      -1 to "Manual: -1 day (29/30 sighting shift)",
+      0 to "Manual: 0 days (Umm al-Qura)",
+      1 to "Manual: +1 day (29/30 sighting shift)",
+      2 to "Manual: +2 days",
+    )
+  val selected: Int? = if (settings.autoHijriByLocation) null else settings.hijriDayOffset
+
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Text(
+        text = "Hijri Date & Sighting",
+        style = MaterialTheme.typography.titleLarge,
+      )
+    },
+    text = {
+      Column {
+        Text(
+          text = "Current: $currentHijriDisplay\nUses 29/30-day astronomical Umm al-Qura calendar by default. Adjust ±1 day if your local moon-sighting committee announces a 29 or 30 day month.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        options.forEach { (value, label) ->
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clickable {
+                  if (value == null) onSelectAuto() else onSelectManualOffset(value)
+                  onDismiss()
+                }
+                .padding(vertical = 8.dp)
+                .testTag("hijri_adjust_option_${value ?: "auto"}"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(
+              selected = selected == value,
+              onClick = {
+                if (value == null) onSelectAuto() else onSelectManualOffset(value)
+                onDismiss()
+              },
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) { Text("Close") }
+    },
+  )
 }

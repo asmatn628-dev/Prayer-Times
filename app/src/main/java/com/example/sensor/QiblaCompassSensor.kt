@@ -6,15 +6,22 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import kotlin.math.abs
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 data class CompassReading(
   val trueNorthAzimuthDeg: Float = 0f,
+  val pitchDeg: Float = 0f,
+  val rollDeg: Float = 0f,
+  val declinationDeg: Float = 0f,
   val accuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE,
   val hasCompassSensor: Boolean = true,
-)
+) {
+  val isLevel: Boolean
+    get() = abs(pitchDeg) <= 18f && abs(rollDeg) <= 18f
+}
 
 class QiblaCompassSensor(private val context: Context) {
   fun observeCompass(latitude: Double, longitude: Double): Flow<CompassReading> = callbackFlow {
@@ -29,12 +36,6 @@ class QiblaCompassSensor(private val context: Context) {
     val accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     val magnetSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
 
-    if (rotationSensor == null && (accelSensor == null || magnetSensor == null)) {
-      trySend(CompassReading(hasCompassSensor = false))
-      awaitClose {}
-      return@callbackFlow
-    }
-
     val geomagneticField =
       GeomagneticField(
         latitude.toFloat(),
@@ -43,6 +44,12 @@ class QiblaCompassSensor(private val context: Context) {
         System.currentTimeMillis(),
       )
     val declination = geomagneticField.declination
+
+    if (rotationSensor == null && (accelSensor == null || magnetSensor == null)) {
+      trySend(CompassReading(hasCompassSensor = false, declinationDeg = declination))
+      awaitClose {}
+      return@callbackFlow
+    }
 
     val rotationMatrix = FloatArray(9)
     val orientation = FloatArray(3)
@@ -53,19 +60,33 @@ class QiblaCompassSensor(private val context: Context) {
     var currentAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
     var smoothedSin = 0.0
     var smoothedCos = 1.0
+    var smoothedPitch = 0f
+    var smoothedRoll = 0f
     var initialized = false
 
-    fun emitAzimuth(magneticAzimuthDeg: Float, accuracy: Int) {
+    fun emitOrientation(
+      magneticAzimuthDeg: Float,
+      pitchRad: Float,
+      rollRad: Float,
+      accuracy: Int,
+    ) {
       val trueAzimuth = ((magneticAzimuthDeg + declination) % 360f + 360f) % 360f
       val rad = Math.toRadians(trueAzimuth.toDouble())
+      val rawPitchDeg = Math.toDegrees(pitchRad.toDouble()).toFloat()
+      val rawRollDeg = Math.toDegrees(rollRad.toDouble()).toFloat()
+
       if (!initialized) {
         smoothedSin = kotlin.math.sin(rad)
         smoothedCos = kotlin.math.cos(rad)
+        smoothedPitch = rawPitchDeg
+        smoothedRoll = rawRollDeg
         initialized = true
       } else {
         val alpha = 0.18
         smoothedSin = smoothedSin * (1.0 - alpha) + kotlin.math.sin(rad) * alpha
         smoothedCos = smoothedCos * (1.0 - alpha) + kotlin.math.cos(rad) * alpha
+        smoothedPitch = smoothedPitch * 0.8f + rawPitchDeg * 0.2f
+        smoothedRoll = smoothedRoll * 0.8f + rawRollDeg * 0.2f
       }
       val smoothedDeg =
         ((Math.toDegrees(kotlin.math.atan2(smoothedSin, smoothedCos)).toFloat() % 360f) + 360f) %
@@ -73,6 +94,9 @@ class QiblaCompassSensor(private val context: Context) {
       trySend(
         CompassReading(
           trueNorthAzimuthDeg = smoothedDeg,
+          pitchDeg = smoothedPitch,
+          rollDeg = smoothedRoll,
+          declinationDeg = declination,
           accuracy = accuracy,
           hasCompassSensor = true,
         )
@@ -87,7 +111,7 @@ class QiblaCompassSensor(private val context: Context) {
               SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
               SensorManager.getOrientation(rotationMatrix, orientation)
               val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-              emitAzimuth(deg, currentAccuracy)
+              emitOrientation(deg, orientation[1], orientation[2], currentAccuracy)
             }
             Sensor.TYPE_ACCELEROMETER -> {
               System.arraycopy(event.values, 0, gravity, 0, 3)
@@ -95,7 +119,7 @@ class QiblaCompassSensor(private val context: Context) {
               if (hasMagnetic && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
                 SensorManager.getOrientation(rotationMatrix, orientation)
                 val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                emitAzimuth(deg, currentAccuracy)
+                emitOrientation(deg, orientation[1], orientation[2], currentAccuracy)
               }
             }
             Sensor.TYPE_MAGNETIC_FIELD -> {
@@ -104,7 +128,7 @@ class QiblaCompassSensor(private val context: Context) {
               if (hasGravity && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
                 SensorManager.getOrientation(rotationMatrix, orientation)
                 val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                emitAzimuth(deg, currentAccuracy)
+                emitOrientation(deg, orientation[1], orientation[2], currentAccuracy)
               }
             }
           }

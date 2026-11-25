@@ -195,6 +195,7 @@ fun CalendarScreen(
                 isCurrentMonth = isCurrentMonth,
                 todayDay = todayDay,
                 firstDayOffset = firstDayOffset,
+                hijriDayAdjustment = uiState.settings.effectiveHijriAdjustment(),
                 schedules = schedules,
                 onSelectDay = onSelectDay,
                 modifier = Modifier.weight(1.1f),
@@ -217,6 +218,7 @@ fun CalendarScreen(
               isCurrentMonth = isCurrentMonth,
               todayDay = todayDay,
               firstDayOffset = firstDayOffset,
+              hijriDayAdjustment = uiState.settings.effectiveHijriAdjustment(),
               schedules = schedules,
               onSelectDay = onSelectDay,
               modifier = Modifier.fillMaxWidth(),
@@ -317,6 +319,7 @@ private fun MonthGridCard(
   isCurrentMonth: Boolean,
   todayDay: Int,
   firstDayOffset: Int,
+  hijriDayAdjustment: Int,
   schedules: List<DailyPrayerSchedule>,
   onSelectDay: (Int) -> Unit,
   modifier: Modifier = Modifier,
@@ -355,8 +358,8 @@ private fun MonthGridCard(
             if (dayNum in 1..schedules.size) {
               val isSelected = dayNum == selectedDay
               val isToday = isCurrentMonth && dayNum == todayDay
-              val hijriDay = remember(year, month, dayNum) {
-                PrayerTimeCalculator.formatHijriDayOnly(year, month, dayNum)
+              val hijriDay = remember(year, month, dayNum, hijriDayAdjustment) {
+                PrayerTimeCalculator.formatHijriDayOnly(year, month, dayNum, hijriDayAdjustment)
               }
               Box(
                 modifier =

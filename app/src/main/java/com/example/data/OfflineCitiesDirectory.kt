@@ -26,6 +26,17 @@ object OfflineCitiesDirectory {
       OfflineCity("Karachi", "Pakistan", 24.8607, 67.0011, "Asia/Karachi"),
       OfflineCity("Lahore", "Pakistan", 31.5204, 74.3587, "Asia/Karachi"),
       OfflineCity("Islamabad", "Pakistan", 33.6844, 73.0479, "Asia/Karachi"),
+      OfflineCity("Rawalpindi", "Pakistan", 33.5651, 73.0169, "Asia/Karachi"),
+      OfflineCity("Rajanpur", "Pakistan", 29.1036, 70.3297, "Asia/Karachi"),
+      OfflineCity("Multan", "Pakistan", 30.1575, 71.5249, "Asia/Karachi"),
+      OfflineCity("Faisalabad", "Pakistan", 31.4504, 73.1350, "Asia/Karachi"),
+      OfflineCity("Peshawar", "Pakistan", 34.0151, 71.5249, "Asia/Karachi"),
+      OfflineCity("Quetta", "Pakistan", 30.1798, 66.9750, "Asia/Karachi"),
+      OfflineCity("Bahawalpur", "Pakistan", 29.3956, 71.6836, "Asia/Karachi"),
+      OfflineCity("Rahim Yar Khan", "Pakistan", 28.4212, 70.2989, "Asia/Karachi"),
+      OfflineCity("Dera Ghazi Khan", "Pakistan", 30.0489, 70.6455, "Asia/Karachi"),
+      OfflineCity("Sialkot", "Pakistan", 32.4945, 74.5229, "Asia/Karachi"),
+      OfflineCity("Hyderabad", "Pakistan", 25.3960, 68.3578, "Asia/Karachi"),
       OfflineCity("Delhi", "India", 28.7041, 77.1025, "Asia/Kolkata"),
       OfflineCity("Mumbai", "India", 19.0760, 72.8777, "Asia/Kolkata"),
       OfflineCity("Hyderabad", "India", 17.3850, 78.4867, "Asia/Kolkata"),
@@ -71,6 +82,12 @@ object OfflineCitiesDirectory {
       }
     }
     return if (bestDist <= maxDistanceKm) bestCity else null
+  }
+
+  fun inferTimeZoneId(latitude: Double, longitude: Double, fallbackZoneId: String): String {
+    if (latitude in 23.5..37.2 && longitude in 60.8..77.8) return "Asia/Karachi"
+    val regional = findNearestCity(latitude, longitude, maxDistanceKm = 1200.0)
+    return regional?.timeZoneId ?: fallbackZoneId
   }
 
   fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

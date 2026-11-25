@@ -10,11 +10,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.LocationMethodResolver
 import com.example.model.AdhanSound
 import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
 import com.example.model.DhikrPhrase
 import com.example.model.HighLatitudeMethod
+import com.example.model.JamatConfig
 import com.example.model.PrayerAlertConfig
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
@@ -40,12 +42,21 @@ class PrayerPreferencesRepository(private val context: Context) {
     val IS_GPS = booleanPreferencesKey("loc_is_gps")
     val UPDATED_AT = longPreferencesKey("loc_updated_at")
 
+    val AUTO_METHOD = booleanPreferencesKey("auto_select_method")
+    val AUTO_HIJRI = booleanPreferencesKey("auto_hijri_by_location")
+    val HIJRI_OFFSET = intPreferencesKey("hijri_day_offset")
     val CALC_METHOD = stringPreferencesKey("calc_method")
     val ASR_METHOD = stringPreferencesKey("asr_method")
     val HIGH_LAT_METHOD = stringPreferencesKey("high_lat_method")
     val USE_24H = booleanPreferencesKey("use_24h")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val PERSISTENT_PANEL = booleanPreferencesKey("persistent_panel")
+    val SHOW_JAMAT = booleanPreferencesKey("show_jamat_timings")
+
+    fun jamatFixed(prayer: PrayerType) = booleanPreferencesKey("jamat_fixed_${prayer.name}")
+    fun jamatOffset(prayer: PrayerType) = intPreferencesKey("jamat_offset_${prayer.name}")
+    fun jamatHour(prayer: PrayerType) = intPreferencesKey("jamat_hour_${prayer.name}")
+    fun jamatMinute(prayer: PrayerType) = intPreferencesKey("jamat_minute_${prayer.name}")
 
     fun alertEnabled(prayer: PrayerType) = booleanPreferencesKey("alert_enabled_${prayer.name}")
     fun alertSound(prayer: PrayerType) = stringPreferencesKey("alert_sound_${prayer.name}")
@@ -61,8 +72,10 @@ class PrayerPreferencesRepository(private val context: Context) {
 
     // Cached web Hijri date keys
     val HIJRI_DATE_KEY = stringPreferencesKey("web_hijri_date_key")
+    val HIJRI_LOCATION_KEY = stringPreferencesKey("web_hijri_location_key")
     val HIJRI_FORMATTED = stringPreferencesKey("web_hijri_formatted")
     val HIJRI_ARABIC_MONTH = stringPreferencesKey("web_hijri_arabic_month")
+    val HIJRI_REGION_LABEL = stringPreferencesKey("web_hijri_region_label")
     val HIJRI_FROM_WEB = booleanPreferencesKey("web_hijri_from_web")
   }
 
@@ -79,8 +92,10 @@ class PrayerPreferencesRepository(private val context: Context) {
       if (key != null && formatted != null) {
         HijriDateResult(
           dateKey = key,
+          locationKey = prefs[Keys.HIJRI_LOCATION_KEY] ?: "",
           formattedDate = formatted,
           arabicMonth = prefs[Keys.HIJRI_ARABIC_MONTH] ?: "",
+          regionLabel = prefs[Keys.HIJRI_REGION_LABEL] ?: "",
           isFromWeb = prefs[Keys.HIJRI_FROM_WEB] ?: false,
         )
       } else {
@@ -103,15 +118,29 @@ class PrayerPreferencesRepository(private val context: Context) {
         isGps = prefs[Keys.IS_GPS] ?: defaultLoc.isGps,
         updatedAtMillis = prefs[Keys.UPDATED_AT] ?: defaultLoc.updatedAtMillis,
       )
+    val autoMethod = prefs[Keys.AUTO_METHOD] ?: true
+    val resolvedProfile = LocationMethodResolver.resolveForLocation(location)
     val calcMethod =
-      prefs[Keys.CALC_METHOD]?.let { name -> CalculationMethod.entries.firstOrNull { it.name == name } }
-        ?: CalculationMethod.MWL
+      if (autoMethod) {
+        resolvedProfile.calculationMethod
+      } else {
+        prefs[Keys.CALC_METHOD]?.let { name -> CalculationMethod.entries.firstOrNull { it.name == name } }
+          ?: resolvedProfile.calculationMethod
+      }
     val asrMethod =
-      prefs[Keys.ASR_METHOD]?.let { name -> AsrJuristicMethod.entries.firstOrNull { it.name == name } }
-        ?: AsrJuristicMethod.STANDARD
+      if (autoMethod) {
+        resolvedProfile.asrMethod
+      } else {
+        prefs[Keys.ASR_METHOD]?.let { name -> AsrJuristicMethod.entries.firstOrNull { it.name == name } }
+          ?: resolvedProfile.asrMethod
+      }
     val highLat =
-      prefs[Keys.HIGH_LAT_METHOD]?.let { name -> HighLatitudeMethod.entries.firstOrNull { it.name == name } }
-        ?: HighLatitudeMethod.ANGLE_BASED
+      if (autoMethod) {
+        resolvedProfile.highLatitudeMethod
+      } else {
+        prefs[Keys.HIGH_LAT_METHOD]?.let { name -> HighLatitudeMethod.entries.firstOrNull { it.name == name } }
+          ?: resolvedProfile.highLatitudeMethod
+      }
     val themeMode =
       prefs[Keys.THEME_MODE]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
         ?: ThemeMode.SYSTEM
@@ -126,14 +155,30 @@ class PrayerPreferencesRepository(private val context: Context) {
         )
       }
 
+    val jamatConfigs =
+      PrayerType.obligatoryPrayers.associateWith { prayer ->
+        val def = PrayerSettings.defaultJamatFor(prayer)
+        JamatConfig(
+          useFixedTime = prefs[Keys.jamatFixed(prayer)] ?: def.useFixedTime,
+          offsetMinutes = prefs[Keys.jamatOffset(prayer)] ?: def.offsetMinutes,
+          fixedHour = prefs[Keys.jamatHour(prayer)] ?: def.fixedHour,
+          fixedMinute = prefs[Keys.jamatMinute(prayer)] ?: def.fixedMinute,
+        )
+      }
+
     return PrayerSettings(
       location = location,
+      autoSelectMethodByLocation = autoMethod,
+      autoHijriByLocation = prefs[Keys.AUTO_HIJRI] ?: true,
+      hijriDayOffset = (prefs[Keys.HIJRI_OFFSET] ?: 0).coerceIn(-2, 2),
       calculationMethod = calcMethod,
       asrMethod = asrMethod,
       highLatitudeMethod = highLat,
       use24HourFormat = prefs[Keys.USE_24H] ?: false,
       themeMode = themeMode,
       persistentPanelEnabled = prefs[Keys.PERSISTENT_PANEL] ?: false,
+      showJamatTimings = prefs[Keys.SHOW_JAMAT] ?: true,
+      jamatConfigs = jamatConfigs,
       alerts = alerts,
     )
   }
@@ -164,23 +209,64 @@ class PrayerPreferencesRepository(private val context: Context) {
       prefs[Keys.TZ] = location.timeZoneId
       prefs[Keys.IS_GPS] = location.isGps
       prefs[Keys.UPDATED_AT] = location.updatedAtMillis
+
+      val autoMethod = prefs[Keys.AUTO_METHOD] ?: true
+      if (autoMethod) {
+        val profile = LocationMethodResolver.resolveForLocation(location)
+        prefs[Keys.CALC_METHOD] = profile.calculationMethod.name
+        prefs[Keys.ASR_METHOD] = profile.asrMethod.name
+        prefs[Keys.HIGH_LAT_METHOD] = profile.highLatitudeMethod.name
+      }
+    }
+  }
+
+  suspend fun setAutoSelectMethodByLocation(enabled: Boolean) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.AUTO_METHOD] = enabled
+      if (enabled) {
+        val currentLoc = mapPrefsToSettings(prefs).location
+        val profile = LocationMethodResolver.resolveForLocation(currentLoc)
+        prefs[Keys.CALC_METHOD] = profile.calculationMethod.name
+        prefs[Keys.ASR_METHOD] = profile.asrMethod.name
+        prefs[Keys.HIGH_LAT_METHOD] = profile.highLatitudeMethod.name
+      }
     }
   }
 
   suspend fun setCalculationMethod(method: CalculationMethod) {
-    context.prayerDataStore.edit { it[Keys.CALC_METHOD] = method.name }
+    context.prayerDataStore.edit {
+      it[Keys.AUTO_METHOD] = false
+      it[Keys.CALC_METHOD] = method.name
+    }
   }
 
   suspend fun setAsrMethod(method: AsrJuristicMethod) {
-    context.prayerDataStore.edit { it[Keys.ASR_METHOD] = method.name }
+    context.prayerDataStore.edit {
+      it[Keys.AUTO_METHOD] = false
+      it[Keys.ASR_METHOD] = method.name
+    }
   }
 
   suspend fun setHighLatitudeMethod(method: HighLatitudeMethod) {
-    context.prayerDataStore.edit { it[Keys.HIGH_LAT_METHOD] = method.name }
+    context.prayerDataStore.edit {
+      it[Keys.AUTO_METHOD] = false
+      it[Keys.HIGH_LAT_METHOD] = method.name
+    }
   }
 
   suspend fun setUse24HourFormat(use24h: Boolean) {
     context.prayerDataStore.edit { it[Keys.USE_24H] = use24h }
+  }
+
+  suspend fun setAutoHijriByLocation(enabled: Boolean) {
+    context.prayerDataStore.edit { it[Keys.AUTO_HIJRI] = enabled }
+  }
+
+  suspend fun setHijriDayOffset(offset: Int) {
+    context.prayerDataStore.edit {
+      it[Keys.AUTO_HIJRI] = false
+      it[Keys.HIJRI_OFFSET] = offset.coerceIn(-2, 2)
+    }
   }
 
   suspend fun setThemeMode(mode: ThemeMode) {
@@ -189,6 +275,31 @@ class PrayerPreferencesRepository(private val context: Context) {
 
   suspend fun setPersistentPanelEnabled(enabled: Boolean) {
     context.prayerDataStore.edit { it[Keys.PERSISTENT_PANEL] = enabled }
+  }
+
+  suspend fun setShowJamatTimings(enabled: Boolean) {
+    context.prayerDataStore.edit { it[Keys.SHOW_JAMAT] = enabled }
+  }
+
+  suspend fun updateJamatConfig(prayer: PrayerType, config: JamatConfig) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.jamatFixed(prayer)] = config.useFixedTime
+      prefs[Keys.jamatOffset(prayer)] = config.offsetMinutes
+      prefs[Keys.jamatHour(prayer)] = config.fixedHour
+      prefs[Keys.jamatMinute(prayer)] = config.fixedMinute
+    }
+  }
+
+  suspend fun resetAllJamatDefaults() {
+    context.prayerDataStore.edit { prefs ->
+      for (prayer in PrayerType.obligatoryPrayers) {
+        val def = PrayerSettings.defaultJamatFor(prayer)
+        prefs[Keys.jamatFixed(prayer)] = def.useFixedTime
+        prefs[Keys.jamatOffset(prayer)] = def.offsetMinutes
+        prefs[Keys.jamatHour(prayer)] = def.fixedHour
+        prefs[Keys.jamatMinute(prayer)] = def.fixedMinute
+      }
+    }
   }
 
   suspend fun updatePrayerAlert(prayer: PrayerType, config: PrayerAlertConfig) {
@@ -254,8 +365,10 @@ class PrayerPreferencesRepository(private val context: Context) {
   suspend fun saveCachedHijriDate(result: HijriDateResult) {
     context.prayerDataStore.edit { prefs ->
       prefs[Keys.HIJRI_DATE_KEY] = result.dateKey
+      prefs[Keys.HIJRI_LOCATION_KEY] = result.locationKey
       prefs[Keys.HIJRI_FORMATTED] = result.formattedDate
       prefs[Keys.HIJRI_ARABIC_MONTH] = result.arabicMonth
+      prefs[Keys.HIJRI_REGION_LABEL] = result.regionLabel
       prefs[Keys.HIJRI_FROM_WEB] = result.isFromWeb
     }
   }

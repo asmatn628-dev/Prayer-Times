@@ -1,30 +1,77 @@
 package com.example.data
 
+import com.example.domain.HijriCalendarAuthority
+import com.example.domain.LocationMethodResolver
 import com.example.domain.PrayerTimeCalculator
+import com.example.model.SavedLocation
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class HijriDateResult(
   val dateKey: String,
+  val locationKey: String = "",
   val formattedDate: String,
   val arabicMonth: String = "",
+  val regionLabel: String = "",
   val isFromWeb: Boolean = false,
 )
 
 class HijriDateHelper {
-  suspend fun fetchHijriDateForGregorian(year: Int, month: Int, day: Int): HijriDateResult =
+  suspend fun fetchHijriDateForLocation(
+    year: Int,
+    month: Int,
+    day: Int,
+    location: SavedLocation,
+    authority: HijriCalendarAuthority? = null,
+    adjustmentDays: Int? = null,
+  ): HijriDateResult =
     withContext(Dispatchers.IO) {
+      val resolved = LocationMethodResolver.resolveForLocation(location)
+      val effectiveAuthority = authority ?: resolved.hijriAuthority
+      val effectiveAdjustment = adjustmentDays ?: resolved.hijriDayAdjustment
       val dateKey = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
-      val apiDate = String.format(Locale.US, "%02d-%02d-%04d", day, month, year)
+
+      // Shift Gregorian lookup date by regional moon-sighting offset so we preserve true 29/30-day
+      // astronomical month lengths from UAQ/HJCoSA/DIYANET instead of fixed tabular MATHEMATICAL.
+      val shiftedCal =
+        Calendar.getInstance().apply {
+          set(Calendar.YEAR, year)
+          set(Calendar.MONTH, month - 1)
+          set(Calendar.DAY_OF_MONTH, day)
+          set(Calendar.HOUR_OF_DAY, 12)
+          if (effectiveAdjustment != 0) {
+            add(Calendar.DAY_OF_MONTH, effectiveAdjustment)
+          }
+        }
+      val apiDate =
+        String.format(
+          Locale.US,
+          "%02d-%02d-%04d",
+          shiftedCal.get(Calendar.DAY_OF_MONTH),
+          shiftedCal.get(Calendar.MONTH) + 1,
+          shiftedCal.get(Calendar.YEAR),
+        )
+
+      val locKey = buildLocationKey(location, effectiveAuthority, effectiveAdjustment)
+      val regionLabel =
+        if (effectiveAdjustment != 0) {
+          val sign = if (effectiveAdjustment > 0) "+" else ""
+          "${effectiveAuthority.displayName} (${sign}${effectiveAdjustment}d)"
+        } else {
+          effectiveAuthority.displayName
+        }
 
       val webResult =
         try {
-          val url = URL("https://api.aladhan.com/v1/gToH/$apiDate?calendarMethod=UAQ")
+          val queryUrl =
+            "https://api.aladhan.com/v1/timings/$apiDate?latitude=${location.latitude}&longitude=${location.longitude}&calendarMethod=${effectiveAuthority.apiParam}"
+          val url = URL(queryUrl)
           val conn =
             (url.openConnection() as HttpURLConnection).apply {
               requestMethod = "GET"
@@ -35,7 +82,12 @@ class HijriDateHelper {
           try {
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
               val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-              parseAlAdhanResponse(dateKey, body)
+              parseAlAdhanResponse(
+                dateKey = dateKey,
+                locationKey = locKey,
+                regionLabel = regionLabel,
+                jsonBody = body,
+              )
             } else {
               null
             }
@@ -49,20 +101,45 @@ class HijriDateHelper {
       webResult
         ?: HijriDateResult(
           dateKey = dateKey,
-          formattedDate = PrayerTimeCalculator.formatHijriDate(year, month, day),
+          locationKey = locKey,
+          formattedDate = PrayerTimeCalculator.formatHijriDate(year, month, day, effectiveAdjustment),
           arabicMonth = "",
+          regionLabel = regionLabel,
           isFromWeb = false,
         )
     }
 
   companion object {
-    internal fun parseAlAdhanResponse(dateKey: String, jsonBody: String): HijriDateResult? {
+    fun buildLocationKey(
+      location: SavedLocation,
+      authority: HijriCalendarAuthority,
+      adjustmentDays: Int,
+    ): String =
+      String.format(
+        Locale.US,
+        "%s|%s|%s|%d",
+        location.countryName.lowercase(Locale.US),
+        location.timeZoneId,
+        authority.name,
+        adjustmentDays,
+      )
+
+    internal fun parseAlAdhanResponse(
+      dateKey: String,
+      jsonBody: String,
+      locationKey: String = "",
+      regionLabel: String = "",
+    ): HijriDateResult? {
       return try {
         val root = MiniJsonParser(jsonBody).parseValue() as? Map<*, *> ?: return null
         val code = (root["code"] as? Number)?.toInt() ?: -1
         if (code != 200) return null
         val data = root["data"] as? Map<*, *> ?: return null
-        val hijri = data["hijri"] as? Map<*, *> ?: return null
+        // Supports both /v1/timings (data.date.hijri) and /v1/gToH (data.hijri)
+        val hijri =
+          (data["hijri"] as? Map<*, *>)
+            ?: ((data["date"] as? Map<*, *>)?.get("hijri") as? Map<*, *>)
+            ?: return null
         val rawDay = hijri["day"]?.toString() ?: return null
         val hDay = rawDay.toIntOrNull()?.toString() ?: rawDay
         val monthObj = hijri["month"] as? Map<*, *> ?: return null
@@ -74,8 +151,10 @@ class HijriDateHelper {
 
         HijriDateResult(
           dateKey = dateKey,
+          locationKey = locationKey,
           formattedDate = "$hDay $monthEn $hYear $abbr",
           arabicMonth = monthAr,
+          regionLabel = regionLabel,
           isFromWeb = true,
         )
       } catch (_: Throwable) {

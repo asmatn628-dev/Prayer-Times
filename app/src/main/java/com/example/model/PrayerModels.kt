@@ -28,12 +28,21 @@ enum class CalculationMethod(
   val ishaAngle: Double,
   val ishaIntervalMinutes: Int? = null,
   val maghribAngle: Double? = null,
+  val dhuhrOffsetMinutes: Int = 0,
+  val maghribOffsetMinutes: Int = 0,
 ) {
   MWL("Muslim World League", "MWL", 18.0, 17.0),
   ISNA("Islamic Society of North America", "ISNA", 15.0, 15.0),
   EGYPT("Egyptian General Authority", "Egypt", 19.5, 17.5),
   MAKKAH("Umm Al-Qura, Makkah", "Makkah", 18.5, 0.0, ishaIntervalMinutes = 90),
-  KARACHI("University of Islamic Sciences, Karachi", "Karachi", 18.0, 18.0),
+  KARACHI(
+    displayName = "University of Islamic Sciences, Karachi",
+    shortName = "Karachi",
+    fajrAngle = 18.0,
+    ishaAngle = 18.0,
+    dhuhrOffsetMinutes = 5,
+    maghribOffsetMinutes = 5,
+  ),
   TEHRAN("Institute of Geophysics, Tehran", "Tehran", 17.7, 14.0, maghribAngle = 4.5),
   SINGAPORE("MUIS Singapore", "Singapore", 20.0, 18.0),
   TURKEY("Diyanet İşleri Başkanlığı", "Turkey", 18.0, 17.0),
@@ -124,18 +133,43 @@ data class DailyPrayerSchedule(
     }
 }
 
+data class JamatConfig(
+  val useFixedTime: Boolean = false,
+  val offsetMinutes: Int = 15, // Relative minutes after prayer start (0 = exact)
+  val fixedHour: Int = 12,     // 0..23 when useFixedTime = true
+  val fixedMinute: Int = 30,   // 0..59 when useFixedTime = true
+)
+
 data class PrayerSettings(
   val location: SavedLocation = SavedLocation(),
-  val calculationMethod: CalculationMethod = CalculationMethod.MWL,
+  val autoSelectMethodByLocation: Boolean = true,
+  val autoHijriByLocation: Boolean = true,
+  val hijriDayOffset: Int = 0,
+  val calculationMethod: CalculationMethod = CalculationMethod.MAKKAH,
   val asrMethod: AsrJuristicMethod = AsrJuristicMethod.STANDARD,
   val highLatitudeMethod: HighLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
   val use24HourFormat: Boolean = false,
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val persistentPanelEnabled: Boolean = false,
+  val showJamatTimings: Boolean = true,
+  val jamatConfigs: Map<PrayerType, JamatConfig> = defaultJamatConfigs(),
   val alerts: Map<PrayerType, PrayerAlertConfig> = defaultAlerts(),
 ) {
   fun alertFor(prayerType: PrayerType): PrayerAlertConfig =
     alerts[prayerType] ?: defaultAlertFor(prayerType)
+
+  fun jamatFor(prayerType: PrayerType): JamatConfig =
+    jamatConfigs[prayerType] ?: defaultJamatFor(prayerType)
+
+  fun effectiveHijriAuthority(): com.example.domain.HijriCalendarAuthority =
+    com.example.domain.LocationMethodResolver.resolveForLocation(location).hijriAuthority
+
+  fun effectiveHijriAdjustment(): Int =
+    if (autoHijriByLocation) {
+      com.example.domain.LocationMethodResolver.resolveForLocation(location).hijriDayAdjustment
+    } else {
+      hijriDayOffset
+    }
 
   companion object {
     fun defaultAlertFor(prayerType: PrayerType): PrayerAlertConfig =
@@ -147,6 +181,19 @@ data class PrayerSettings(
 
     fun defaultAlerts(): Map<PrayerType, PrayerAlertConfig> =
       PrayerType.obligatoryPrayers.associateWith { defaultAlertFor(it) }
+
+    fun defaultJamatFor(prayerType: PrayerType): JamatConfig =
+      when (prayerType) {
+        PrayerType.MAGHRIB -> JamatConfig(useFixedTime = false, offsetMinutes = 0, fixedHour = 18, fixedMinute = 0)
+        PrayerType.FAJR -> JamatConfig(useFixedTime = false, offsetMinutes = 15, fixedHour = 5, fixedMinute = 30)
+        PrayerType.DHUHR -> JamatConfig(useFixedTime = false, offsetMinutes = 15, fixedHour = 13, fixedMinute = 30)
+        PrayerType.ASR -> JamatConfig(useFixedTime = false, offsetMinutes = 15, fixedHour = 16, fixedMinute = 15)
+        PrayerType.ISHA -> JamatConfig(useFixedTime = false, offsetMinutes = 15, fixedHour = 20, fixedMinute = 0)
+        PrayerType.SUNRISE -> JamatConfig(useFixedTime = false, offsetMinutes = 0)
+      }
+
+    fun defaultJamatConfigs(): Map<PrayerType, JamatConfig> =
+      PrayerType.obligatoryPrayers.associateWith { defaultJamatFor(it) }
   }
 }
 

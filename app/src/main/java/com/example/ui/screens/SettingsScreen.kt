@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Tune
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
 import com.example.model.HighLatitudeMethod
@@ -68,10 +70,15 @@ fun SettingsScreen(
   onOpenLocationPicker: () -> Unit,
   onThemeModeChange: (ThemeMode) -> Unit,
   onUse24HourChange: (Boolean) -> Unit,
+  onAutoSelectMethodChange: (Boolean) -> Unit,
   onCalculationMethodChange: (CalculationMethod) -> Unit,
   onAsrMethodChange: (AsrJuristicMethod) -> Unit,
   onHighLatMethodChange: (HighLatitudeMethod) -> Unit,
+  onAutoHijriChange: (Boolean) -> Unit,
+  onHijriDayOffsetChange: (Int) -> Unit,
   onPersistentPanelChange: (Boolean) -> Unit,
+  onShowJamatChange: (Boolean) -> Unit,
+  onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -81,6 +88,7 @@ fun SettingsScreen(
   var showCalcMethodDialog by remember { mutableStateOf(false) }
   var showAsrDialog by remember { mutableStateOf(false) }
   var showHighLatDialog by remember { mutableStateOf(false) }
+  var showHijriDialog by remember { mutableStateOf(false) }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -198,6 +206,39 @@ fun SettingsScreen(
               modifier = Modifier.padding(horizontal = 16.dp),
               color = MaterialTheme.colorScheme.outlineVariant,
             )
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Tune,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Auto-Select by Location",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Automatically match method & madhab to your region",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.autoSelectMethodByLocation,
+                onCheckedChange = onAutoSelectMethodChange,
+                modifier = Modifier.testTag("settings_auto_method_switch"),
+              )
+            }
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
             SettingsNavRow(
               icon = Icons.Outlined.Tune,
               title = "Calculation Method",
@@ -227,6 +268,112 @@ fun SettingsScreen(
               onClick = { showHighLatDialog = true },
               testTag = "settings_high_lat_row",
             )
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            val hijriAdj = settings.effectiveHijriAdjustment()
+            val hijriAuthority = settings.effectiveHijriAuthority()
+            val offsetLabel =
+              when {
+                hijriAdj > 0 -> "+$hijriAdj day"
+                hijriAdj < 0 -> "$hijriAdj day"
+                else -> "Standard (0d)"
+              }
+            SettingsNavRow(
+              icon = Icons.Outlined.AccessTime,
+              title = "Hijri Calendar",
+              subtitle =
+                if (settings.autoHijriByLocation) {
+                  "Auto by Location · ${hijriAuthority.displayName} ($offsetLabel)"
+                } else {
+                  "Manual Offset · $offsetLabel"
+                },
+              onClick = { showHijriDialog = true },
+              testTag = "settings_hijri_offset_row",
+            )
+          }
+        }
+      }
+
+      // Local Mosque (Jamat) Timings
+      item {
+        SectionLabel("Local Mosque (Jamat) Timings")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Mosque,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Show Mosque Jamat Timings",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Display Jamat schedule & remaining time (no alerts sent)",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.showJamatTimings,
+                onCheckedChange = onShowJamatChange,
+                modifier = Modifier.testTag("settings_show_jamat_switch"),
+              )
+            }
+
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+
+            PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
+              val jamat = settings.jamatFor(prayer)
+              val todayFormatted =
+                uiState.todaySchedule?.let { schedule ->
+                  PrayerTimeCalculator.formatMinutes(
+                    PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, jamat),
+                    settings.use24HourFormat,
+                  )
+                }
+              val ruleText =
+                when {
+                  jamat.useFixedTime -> "Fixed mosque time"
+                  jamat.offsetMinutes == 0 -> "Exact at start time"
+                  else -> "+${jamat.offsetMinutes} min after start"
+                }
+              val subtitleText =
+                if (todayFormatted != null) "$ruleText · $todayFormatted" else ruleText
+
+              SettingsNavRow(
+                icon = Icons.Outlined.Mosque,
+                title = "${prayer.displayName} Jamat",
+                subtitle = subtitleText,
+                onClick = { onEditPrayerJamat(prayer) },
+                testTag = "settings_jamat_${prayer.name.lowercase()}",
+              )
+              if (idx < PrayerType.obligatoryPrayers.lastIndex) {
+                HorizontalDivider(
+                  modifier = Modifier.padding(horizontal = 16.dp),
+                  color = MaterialTheme.colorScheme.outlineVariant,
+                )
+              }
+            }
           }
         }
       }
@@ -402,6 +549,33 @@ fun SettingsScreen(
         showHighLatDialog = false
       },
       onDismiss = { showHighLatDialog = false },
+    )
+  }
+
+  if (showHijriDialog) {
+    val hijriOptions =
+      listOf(
+        null to "Auto by Location (${settings.effectiveHijriAuthority().displayName})",
+        -2 to "Manual: -2 days",
+        -1 to "Manual: -1 day (South Asia / Sighting)",
+        0 to "Manual: 0 days (Umm al-Qura)",
+        1 to "Manual: +1 day",
+        2 to "Manual: +2 days",
+      )
+    val selectedOption: Int? = if (settings.autoHijriByLocation) null else settings.hijriDayOffset
+    OptionPickerDialog(
+      title = "Hijri Date Calculation",
+      options = hijriOptions,
+      selected = selectedOption,
+      onSelect = { choice ->
+        if (choice == null) {
+          onAutoHijriChange(true)
+        } else {
+          onHijriDayOffsetChange(choice)
+        }
+        showHijriDialog = false
+      },
+      onDismiss = { showHijriDialog = false },
     )
   }
 }

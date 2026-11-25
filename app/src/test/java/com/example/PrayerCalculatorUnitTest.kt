@@ -107,4 +107,153 @@ class PrayerCalculatorUnitTest {
     assertEquals("جمادى الآخرة", parsed?.arabicMonth)
     assertEquals(true, parsed?.isFromWeb)
   }
+
+  @Test
+  fun `rajanpur pakistan auto selects karachi hanafi and matches local timetable`() {
+    val rajanpur =
+      com.example.model.SavedLocation(
+        latitude = 29.1036,
+        longitude = 70.3297,
+        cityName = "Rajanpur",
+        countryName = "Pakistan",
+        timeZoneId = "Asia/Karachi",
+      )
+    val profile = com.example.domain.LocationMethodResolver.resolveForLocation(rajanpur)
+    assertEquals(CalculationMethod.KARACHI, profile.calculationMethod)
+    assertEquals(AsrJuristicMethod.HANAFI, profile.asrMethod)
+
+    val nov1 =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 1,
+        latitude = rajanpur.latitude,
+        longitude = rajanpur.longitude,
+        timeZoneId = rajanpur.timeZoneId,
+        method = profile.calculationMethod,
+        asrMethod = profile.asrMethod,
+        highLatitudeMethod = profile.highLatitudeMethod,
+      )
+    assertEquals("5:11 AM", PrayerTimeCalculator.formatMinutes(nov1.fajrMinutes, false))
+    assertEquals("6:31 AM", PrayerTimeCalculator.formatMinutes(nov1.sunriseMinutes, false))
+    assertEquals("12:07 PM", PrayerTimeCalculator.formatMinutes(nov1.dhuhrMinutes, false))
+    assertEquals("3:56 PM", PrayerTimeCalculator.formatMinutes(nov1.asrMinutes, false))
+    assertEquals("5:38 PM", PrayerTimeCalculator.formatMinutes(nov1.maghribMinutes, false))
+    assertEquals("6:53 PM", PrayerTimeCalculator.formatMinutes(nov1.ishaMinutes, false))
+
+    val nov25 =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 25,
+        latitude = rajanpur.latitude,
+        longitude = rajanpur.longitude,
+        timeZoneId = rajanpur.timeZoneId,
+        method = profile.calculationMethod,
+        asrMethod = profile.asrMethod,
+        highLatitudeMethod = profile.highLatitudeMethod,
+      )
+    assertEquals("5:27 AM", PrayerTimeCalculator.formatMinutes(nov25.fajrMinutes, false))
+    assertEquals("6:50 AM", PrayerTimeCalculator.formatMinutes(nov25.sunriseMinutes, false))
+    assertEquals("3:44 PM", PrayerTimeCalculator.formatMinutes(nov25.asrMinutes, false))
+    assertEquals("5:26 PM", PrayerTimeCalculator.formatMinutes(nov25.maghribMinutes, false))
+    assertEquals("6:44 PM", PrayerTimeCalculator.formatMinutes(nov25.ishaMinutes, false))
+  }
+
+  @Test
+  fun `jamat defaults are 15m after start except maghrib exact and active window detects remaining time`() {
+    val settings = com.example.model.PrayerSettings()
+    assertEquals(15, settings.jamatFor(com.example.model.PrayerType.FAJR).offsetMinutes)
+    assertEquals(15, settings.jamatFor(com.example.model.PrayerType.DHUHR).offsetMinutes)
+    assertEquals(15, settings.jamatFor(com.example.model.PrayerType.ASR).offsetMinutes)
+    assertEquals(0, settings.jamatFor(com.example.model.PrayerType.MAGHRIB).offsetMinutes)
+    assertEquals(15, settings.jamatFor(com.example.model.PrayerType.ISHA).offsetMinutes)
+
+    val schedule =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 24,
+        latitude = settings.location.latitude,
+        longitude = settings.location.longitude,
+        timeZoneId = settings.location.timeZoneId,
+        method = settings.calculationMethod,
+        asrMethod = settings.asrMethod,
+        highLatitudeMethod = settings.highLatitudeMethod,
+      )
+    val tomorrow =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 25,
+        latitude = settings.location.latitude,
+        longitude = settings.location.longitude,
+        timeZoneId = settings.location.timeZoneId,
+        method = settings.calculationMethod,
+        asrMethod = settings.asrMethod,
+        highLatitudeMethod = settings.highLatitudeMethod,
+      )
+    val tz = java.util.TimeZone.getTimeZone(settings.location.timeZoneId)
+    val asrStart = PrayerTimeCalculator.prayerEpochMillis(schedule, com.example.model.PrayerType.ASR, tz)
+    val fiveMinutesIntoAsr = asrStart + 5 * 60_000L
+
+    val jamatInfo =
+      PrayerTimeCalculator.findActiveOrNextJamat(
+        nowMillis = fiveMinutesIntoAsr,
+        todaySchedule = schedule,
+        tomorrowSchedule = tomorrow,
+        settings = settings,
+      )
+    assertEquals(com.example.model.PrayerType.ASR, jamatInfo.prayerType)
+    assertEquals(true, jamatInfo.isInActiveJamatWindow)
+    assertEquals(10 * 60_000L, jamatInfo.jamatEpochMillis - fiveMinutesIntoAsr)
+  }
+
+  @Test
+  fun `location based hijri uses regional method and adjustment`() {
+    val makkah = com.example.model.SavedLocation()
+    val makkahProfile = com.example.domain.LocationMethodResolver.resolveForLocation(makkah)
+    assertEquals(com.example.domain.HijriCalendarAuthority.UAQ, makkahProfile.hijriAuthority)
+    assertEquals(0, makkahProfile.hijriDayAdjustment)
+
+    val rajanpur =
+      com.example.model.SavedLocation(
+        latitude = 29.1036,
+        longitude = 70.3297,
+        cityName = "Rajanpur",
+        countryName = "Pakistan",
+        timeZoneId = "Asia/Karachi",
+      )
+    val rajanpurProfile = com.example.domain.LocationMethodResolver.resolveForLocation(rajanpur)
+    assertEquals(com.example.domain.HijriCalendarAuthority.SOUTH_ASIA, rajanpurProfile.hijriAuthority)
+    assertEquals(-1, rajanpurProfile.hijriDayAdjustment)
+
+    val timingsJson =
+      """
+      {
+        "code": 200,
+        "status": "OK",
+        "data": {
+          "timings": { "Fajr": "05:27" },
+          "date": {
+            "hijri": {
+              "day": "13",
+              "month": { "number": 6, "en": "Jumada al-Akhirah", "ar": "جمادى الآخرة" },
+              "year": "1448",
+              "designation": { "abbreviated": "AH" }
+            }
+          }
+        }
+      }
+      """.trimIndent()
+    val parsedTimings =
+      com.example.data.HijriDateHelper.parseAlAdhanResponse(
+        dateKey = "2026-11-24",
+        jsonBody = timingsJson,
+        locationKey = "pakistan|Asia/Karachi|SOUTH_ASIA|-1",
+        regionLabel = "South Asia Sighting (-1d)",
+      )
+    assertEquals("13 Jumada al-Akhirah 1448 AH", parsedTimings?.formattedDate)
+    assertEquals("South Asia Sighting (-1d)", parsedTimings?.regionLabel)
+  }
 }

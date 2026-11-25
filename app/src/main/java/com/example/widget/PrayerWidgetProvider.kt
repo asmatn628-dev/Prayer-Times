@@ -72,6 +72,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     ) {
       val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
       val nowCal = Calendar.getInstance(tz)
+      val hijriAdj = settings.effectiveHijriAdjustment()
       val today =
         PrayerTimeCalculator.calculateDay(
           year = nowCal.get(Calendar.YEAR),
@@ -83,6 +84,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
           method = settings.calculationMethod,
           asrMethod = settings.asrMethod,
           highLatitudeMethod = settings.highLatitudeMethod,
+          hijriDayAdjustment = hijriAdj,
         )
       val tomorrowCal = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
       val tomorrow =
@@ -96,6 +98,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
           method = settings.calculationMethod,
           asrMethod = settings.asrMethod,
           highLatitudeMethod = settings.highLatitudeMethod,
+          hijriDayAdjustment = hijriAdj,
         )
       val next =
         PrayerTimeCalculator.findNextPrayer(

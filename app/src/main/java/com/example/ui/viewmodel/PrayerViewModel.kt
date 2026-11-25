@@ -8,6 +8,9 @@ import com.example.data.HijriDateResult
 import com.example.data.LocationHelper
 import com.example.data.OfflineCitiesDirectory
 import com.example.data.PrayerPreferencesRepository
+import com.example.domain.HijriCalendarAuthority
+import com.example.domain.JamatInfo
+import com.example.domain.LocationMethodResolver
 import com.example.domain.NextPrayerInfo
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AdhanSound
@@ -16,6 +19,7 @@ import com.example.model.CalculationMethod
 import com.example.model.DailyPrayerSchedule
 import com.example.model.DhikrPhrase
 import com.example.model.HighLatitudeMethod
+import com.example.model.JamatConfig
 import com.example.model.OfflineCity
 import com.example.model.PrayerAlertConfig
 import com.example.model.PrayerSettings
@@ -52,13 +56,18 @@ data class CalendarMonthState(
 
 data class PrayerUiState(
   val settings: PrayerSettings = PrayerSettings(),
+  val nowEpochMillis: Long = System.currentTimeMillis(),
   val todaySchedule: DailyPrayerSchedule? = null,
   val tomorrowSchedule: DailyPrayerSchedule? = null,
   val nextPrayer: NextPrayerInfo? = null,
   val countdownText: String = "00:00:00",
+  val activeOrNextJamat: JamatInfo? = null,
+  val jamatCountdownText: String = "00:00:00",
+  val prayerWindowProgress: Float = 0f,
   val gregorianDateText: String = "",
   val todayHijriDisplay: String = "",
   val todayHijriArabicMonth: String = "",
+  val todayHijriRegionLabel: String = "",
   val isHijriFromWeb: Boolean = false,
   val qiblaBearingDeg: Double = 0.0,
   val distanceToMakkahKm: Double = 0.0,
@@ -150,6 +159,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         val month = todayCal.get(Calendar.MONTH) + 1
         val day = todayCal.get(Calendar.DAY_OF_MONTH)
         val todayDateKey = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+        val hijriAuthority = settings.effectiveHijriAuthority()
+        val hijriAdjustment = settings.effectiveHijriAdjustment()
+        val hijriLocKey =
+          HijriDateHelper.buildLocationKey(settings.location, hijriAuthority, hijriAdjustment)
 
         val today =
           PrayerTimeCalculator.calculateDay(
@@ -162,6 +175,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             method = settings.calculationMethod,
             asrMethod = settings.asrMethod,
             highLatitudeMethod = settings.highLatitudeMethod,
+            hijriDayAdjustment = hijriAdjustment,
           )
 
         val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
@@ -176,6 +190,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             method = settings.calculationMethod,
             asrMethod = settings.asrMethod,
             highLatitudeMethod = settings.highLatitudeMethod,
+            hijriDayAdjustment = hijriAdjustment,
           )
 
         val next =
@@ -188,12 +203,30 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           )
 
         val countdown = PrayerTimeCalculator.formatCountdown(next.targetEpochMillis - nowMillis)
+        val jamatInfo =
+          PrayerTimeCalculator.findActiveOrNextJamat(
+            nowMillis = nowMillis,
+            todaySchedule = today,
+            tomorrowSchedule = tomorrow,
+            settings = settings,
+          )
+        val jamatCountdown =
+          PrayerTimeCalculator.formatCountdown(jamatInfo.jamatEpochMillis - nowMillis)
+        val windowProgress =
+          PrayerTimeCalculator.calculatePrayerWindowProgress(
+            nowMillis = nowMillis,
+            todaySchedule = today,
+            tomorrowSchedule = tomorrow,
+            timeZoneId = settings.location.timeZoneId,
+          )
         val dateFmt = SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault()).apply { timeZone = tz }
 
         val activeHijri =
           when {
-            status.liveHijri?.dateKey == todayDateKey -> status.liveHijri
-            cachedHijri?.dateKey == todayDateKey -> cachedHijri
+            status.liveHijri?.dateKey == todayDateKey && status.liveHijri.locationKey == hijriLocKey ->
+              status.liveHijri
+            cachedHijri?.dateKey == todayDateKey && cachedHijri.locationKey == hijriLocKey ->
+              cachedHijri
             else -> null
           }
 
@@ -207,6 +240,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             method = settings.calculationMethod,
             asrMethod = settings.asrMethod,
             highLatitudeMethod = settings.highLatitudeMethod,
+            hijriDayAdjustment = hijriAdjustment,
           )
 
         val qiblaBearing =
@@ -220,15 +254,28 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             settings.location.longitude,
           )
 
+        val defaultRegionLabel =
+          if (hijriAdjustment != 0) {
+            val sign = if (hijriAdjustment > 0) "+" else ""
+            "${hijriAuthority.displayName} (${sign}${hijriAdjustment}d)"
+          } else {
+            hijriAuthority.displayName
+          }
+
         PrayerUiState(
           settings = settings,
+          nowEpochMillis = nowMillis,
           todaySchedule = today,
           tomorrowSchedule = tomorrow,
           nextPrayer = next,
           countdownText = countdown,
+          activeOrNextJamat = jamatInfo,
+          jamatCountdownText = jamatCountdown,
+          prayerWindowProgress = windowProgress,
           gregorianDateText = dateFmt.format(todayCal.time),
           todayHijriDisplay = activeHijri?.formattedDate ?: today.hijriDateText,
           todayHijriArabicMonth = activeHijri?.arabicMonth ?: "",
+          todayHijriRegionLabel = activeHijri?.regionLabel?.ifBlank { defaultRegionLabel } ?: defaultRegionLabel,
           isHijriFromWeb = activeHijri?.isFromWeb ?: false,
           qiblaBearingDeg = qiblaBearing,
           distanceToMakkahKm = distanceKm,
@@ -255,18 +302,47 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         PrayerWidgetProvider.updateAllWidgets(appContext, settings)
       }
     }
-    refreshTodayHijriFromWeb()
+    viewModelScope.launch {
+      combine(repository.settingsFlow, tickerFlow) { settings, nowMillis ->
+          val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+          val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+          val dateKey =
+            String.format(
+              Locale.US,
+              "%04d-%02d-%02d",
+              cal.get(Calendar.YEAR),
+              cal.get(Calendar.MONTH) + 1,
+              cal.get(Calendar.DAY_OF_MONTH),
+            )
+          settings to dateKey
+        }
+        .distinctUntilChanged { (oldSettings, oldDate), (newSettings, newDate) ->
+          oldDate == newDate &&
+            oldSettings.location.latitude == newSettings.location.latitude &&
+            oldSettings.location.longitude == newSettings.location.longitude &&
+            oldSettings.location.timeZoneId == newSettings.location.timeZoneId &&
+            oldSettings.location.countryName == newSettings.location.countryName &&
+            oldSettings.autoHijriByLocation == newSettings.autoHijriByLocation &&
+            oldSettings.hijriDayOffset == newSettings.hijriDayOffset
+        }
+        .collect { (settings, _) ->
+          refreshTodayHijriFromWeb(settings)
+        }
+    }
   }
 
-  fun refreshTodayHijriFromWeb() {
+  fun refreshTodayHijriFromWeb(settings: PrayerSettings = uiState.value.settings) {
     viewModelScope.launch {
-      val tz = TimeZone.getTimeZone(uiState.value.settings.location.timeZoneId)
+      val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
       val cal = Calendar.getInstance(tz)
       val result =
-        hijriDateHelper.fetchHijriDateForGregorian(
+        hijriDateHelper.fetchHijriDateForLocation(
           year = cal.get(Calendar.YEAR),
           month = cal.get(Calendar.MONTH) + 1,
           day = cal.get(Calendar.DAY_OF_MONTH),
+          location = settings.location,
+          authority = settings.effectiveHijriAuthority(),
+          adjustmentDays = settings.effectiveHijriAdjustment(),
         )
       liveHijriResult.value = result
       if (result.isFromWeb) {
@@ -319,20 +395,31 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   fun saveManualCoordinates(latitude: Double, longitude: Double, label: String) {
     viewModelScope.launch {
       val nearest = OfflineCitiesDirectory.findNearestCity(latitude, longitude)
-      val tzId = nearest?.timeZoneId ?: TimeZone.getDefault().id
+      val baseLoc =
+        SavedLocation(
+          latitude = latitude.coerceIn(-89.9, 89.9),
+          longitude = longitude.coerceIn(-180.0, 180.0),
+          cityName = label.trim(),
+          countryName = nearest?.country ?: "",
+          timeZoneId =
+            nearest?.timeZoneId
+              ?: OfflineCitiesDirectory.inferTimeZoneId(latitude, longitude, TimeZone.getDefault().id),
+          isGps = false,
+          updatedAtMillis = System.currentTimeMillis(),
+        )
+      val profile = LocationMethodResolver.resolveForLocation(baseLoc)
+      val resolvedTz = profile.inferredTimeZoneId ?: baseLoc.timeZoneId
       val cityLabel =
         label.trim().ifBlank {
           nearest?.name ?: String.format(Locale.US, "%.2f°, %.2f°", latitude, longitude)
         }
       val saved =
-        SavedLocation(
-          latitude = latitude.coerceIn(-89.9, 89.9),
-          longitude = longitude.coerceIn(-180.0, 180.0),
+        baseLoc.copy(
           cityName = cityLabel,
-          countryName = nearest?.country ?: "Manual Coordinates",
-          timeZoneId = tzId,
-          isGps = false,
-          updatedAtMillis = System.currentTimeMillis(),
+          countryName =
+            nearest?.country
+              ?: if (resolvedTz == "Asia/Karachi") "Pakistan" else "Manual Coordinates",
+          timeZoneId = resolvedTz,
         )
       repository.saveLocation(saved)
       locationFeedback.value = "Saved offline coordinates: ${saved.cityName}"
@@ -341,6 +428,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   fun clearLocationMessage() {
     locationFeedback.value = null
+  }
+
+  fun setAutoSelectMethodByLocation(enabled: Boolean) {
+    viewModelScope.launch { repository.setAutoSelectMethodByLocation(enabled) }
   }
 
   fun setCalculationMethod(method: CalculationMethod) {
@@ -359,12 +450,32 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch { repository.setUse24HourFormat(use24h) }
   }
 
+  fun setAutoHijriByLocation(enabled: Boolean) {
+    viewModelScope.launch { repository.setAutoHijriByLocation(enabled) }
+  }
+
+  fun setHijriDayOffset(offset: Int) {
+    viewModelScope.launch { repository.setHijriDayOffset(offset) }
+  }
+
   fun setThemeMode(mode: ThemeMode) {
     viewModelScope.launch { repository.setThemeMode(mode) }
   }
 
   fun setPersistentPanelEnabled(enabled: Boolean) {
     viewModelScope.launch { repository.setPersistentPanelEnabled(enabled) }
+  }
+
+  fun setShowJamatTimings(enabled: Boolean) {
+    viewModelScope.launch { repository.setShowJamatTimings(enabled) }
+  }
+
+  fun updateJamatConfig(prayer: PrayerType, config: JamatConfig) {
+    viewModelScope.launch { repository.updateJamatConfig(prayer, config) }
+  }
+
+  fun resetAllJamatDefaults() {
+    viewModelScope.launch { repository.resetAllJamatDefaults() }
   }
 
   fun togglePrayerAlertEnabled(prayer: PrayerType) {

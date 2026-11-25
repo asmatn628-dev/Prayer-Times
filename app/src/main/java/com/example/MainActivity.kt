@@ -54,8 +54,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.model.PrayerSettings
 import com.example.model.PrayerType
+import com.example.ui.components.HijriAdjustmentDialog
+import com.example.ui.components.JamatEditorSheet
 import com.example.ui.components.LocationPickerSheet
+import com.example.ui.components.MosqueJamatOverviewSheet
 import com.example.ui.components.PrayerAlertEditorSheet
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.QiblaScreen
@@ -120,6 +124,9 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
   val snackbarHostState = remember { SnackbarHostState() }
 
   var showLocationPicker by rememberSaveable { mutableStateOf(false) }
+  var showMosqueJamatOverview by rememberSaveable { mutableStateOf(false) }
+  var showHijriAdjustDialog by rememberSaveable { mutableStateOf(false) }
+  var editingPrayerJamat by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var editingPrayerAlert by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var pendingEnablePersistentPanel by remember { mutableStateOf(false) }
 
@@ -266,6 +273,9 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onOpenLocationPicker = { showLocationPicker = true },
                 onRefreshGps = ::handleRefreshGps,
                 onTogglePersistentPanel = ::handleTogglePersistentPanel,
+                onOpenMosqueJamatOverview = { showMosqueJamatOverview = true },
+                onOpenHijriAdjust = { showHijriAdjustDialog = true },
+                onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
                 onTogglePrayerAlert = { prayer ->
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
@@ -305,10 +315,15 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onOpenLocationPicker = { showLocationPicker = true },
                 onThemeModeChange = viewModel::setThemeMode,
                 onUse24HourChange = viewModel::setUse24HourFormat,
+                onAutoSelectMethodChange = viewModel::setAutoSelectMethodByLocation,
                 onCalculationMethodChange = viewModel::setCalculationMethod,
                 onAsrMethodChange = viewModel::setAsrMethod,
                 onHighLatMethodChange = viewModel::setHighLatitudeMethod,
+                onAutoHijriChange = viewModel::setAutoHijriByLocation,
+                onHijriDayOffsetChange = viewModel::setHijriDayOffset,
                 onPersistentPanelChange = ::handleTogglePersistentPanel,
+                onShowJamatChange = viewModel::setShowJamatTimings,
+                onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
               )
             }
@@ -325,6 +340,46 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
         onSelectCity = viewModel::selectOfflineCity,
         onSaveManualCoords = viewModel::saveManualCoordinates,
         onDismiss = { showLocationPicker = false },
+      )
+    }
+
+    if (showHijriAdjustDialog) {
+      HijriAdjustmentDialog(
+        settings = uiState.settings,
+        currentHijriDisplay = uiState.todayHijriDisplay,
+        onSelectAuto = { viewModel.setAutoHijriByLocation(true) },
+        onSelectManualOffset = viewModel::setHijriDayOffset,
+        onDismiss = { showHijriAdjustDialog = false },
+      )
+    }
+
+    if (showMosqueJamatOverview) {
+      MosqueJamatOverviewSheet(
+        settings = uiState.settings,
+        schedule = uiState.todaySchedule,
+        nowMillis = uiState.nowEpochMillis,
+        onToggleShowJamat = viewModel::setShowJamatTimings,
+        onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
+        onResetAllDefaults = viewModel::resetAllJamatDefaults,
+        onDismiss = { showMosqueJamatOverview = false },
+      )
+    }
+
+    val jamatPrayerToEdit = editingPrayerJamat
+    if (jamatPrayerToEdit != null) {
+      JamatEditorSheet(
+        prayerType = jamatPrayerToEdit,
+        config = uiState.settings.jamatFor(jamatPrayerToEdit),
+        schedule = uiState.todaySchedule,
+        use24HourFormat = uiState.settings.use24HourFormat,
+        onConfigChanged = { updated -> viewModel.updateJamatConfig(jamatPrayerToEdit, updated) },
+        onResetDefault = {
+          viewModel.updateJamatConfig(
+            jamatPrayerToEdit,
+            PrayerSettings.defaultJamatFor(jamatPrayerToEdit),
+          )
+        },
+        onDismiss = { editingPrayerJamat = null },
       )
     }
 

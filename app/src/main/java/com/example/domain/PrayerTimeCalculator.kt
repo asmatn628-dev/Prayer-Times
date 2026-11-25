@@ -5,6 +5,8 @@ import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
 import com.example.model.DailyPrayerSchedule
 import com.example.model.HighLatitudeMethod
+import com.example.model.JamatConfig
+import com.example.model.PrayerSettings
 import com.example.model.PrayerType
 import java.util.Calendar
 import java.util.Locale
@@ -15,6 +17,14 @@ data class NextPrayerInfo(
   val prayerType: PrayerType,
   val targetEpochMillis: Long,
   val formattedTime: String,
+  val isTomorrow: Boolean,
+)
+
+data class JamatInfo(
+  val prayerType: PrayerType,
+  val jamatEpochMillis: Long,
+  val formattedTime: String,
+  val isInActiveJamatWindow: Boolean,
   val isTomorrow: Boolean,
 )
 
@@ -48,6 +58,7 @@ object PrayerTimeCalculator {
     method: CalculationMethod,
     asrMethod: AsrJuristicMethod,
     highLatitudeMethod: HighLatitudeMethod,
+    hijriDayAdjustment: Int = 0,
   ): DailyPrayerSchedule {
     val tz = TimeZone.getTimeZone(timeZoneId)
     val cal = Calendar.getInstance(tz).apply {
@@ -98,10 +109,10 @@ object PrayerTimeCalculator {
 
     var fajrH = toLocalHours(fajr)
     val sunriseH = toLocalHours(sunrise)
-    val dhuhrH = toLocalHours(dhuhr)
+    val dhuhrH = toLocalHours(dhuhr) + method.dhuhrOffsetMinutes / 60.0
     val asrH = toLocalHours(asr)
     val sunsetH = toLocalHours(sunset)
-    var maghribH = toLocalHours(maghrib)
+    var maghribH = toLocalHours(maghrib) + method.maghribOffsetMinutes / 60.0
     var ishaH = toLocalHours(isha)
 
     // Apply high-latitude adjustments when night/twilight angles don't intersect
@@ -114,7 +125,7 @@ object PrayerTimeCalculator {
       }
 
       if (method.ishaIntervalMinutes != null) {
-        ishaH = maghribH + method.ishaIntervalMinutes / 60.0
+        ishaH = sunsetH + method.ishaIntervalMinutes / 60.0
       } else if (ishaH.isNaN() || positiveMod(ishaH - sunsetH, 24.0) > nightDuration * 0.75) {
         val portion = nightPortion(method.ishaAngle, nightDuration, highLatitudeMethod)
         ishaH = sunsetH + portion
@@ -122,7 +133,7 @@ object PrayerTimeCalculator {
 
       if (method.maghribAngle != null && maghribH.isNaN()) {
         val portion = nightPortion(method.maghribAngle, nightDuration, highLatitudeMethod)
-        maghribH = sunsetH + portion
+        maghribH = sunsetH + portion + method.maghribOffsetMinutes / 60.0
       }
     }
 
@@ -132,7 +143,7 @@ object PrayerTimeCalculator {
       return positiveMod(h, 24.0) * 60.0
     }
 
-    val hijri = formatHijriDate(year, month, day)
+    val hijri = formatHijriDate(year, month, day, hijriDayAdjustment)
     return DailyPrayerSchedule(
       year = year,
       month = month,
@@ -156,6 +167,7 @@ object PrayerTimeCalculator {
     method: CalculationMethod,
     asrMethod: AsrJuristicMethod,
     highLatitudeMethod: HighLatitudeMethod,
+    hijriDayAdjustment: Int = 0,
   ): List<DailyPrayerSchedule> {
     val cal = Calendar.getInstance().apply {
       set(Calendar.YEAR, year)
@@ -164,7 +176,18 @@ object PrayerTimeCalculator {
     }
     val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     return (1..daysInMonth).map { day ->
-      calculateDay(year, month, day, latitude, longitude, timeZoneId, method, asrMethod, highLatitudeMethod)
+      calculateDay(
+        year,
+        month,
+        day,
+        latitude,
+        longitude,
+        timeZoneId,
+        method,
+        asrMethod,
+        highLatitudeMethod,
+        hijriDayAdjustment,
+      )
     }
   }
 
@@ -210,6 +233,97 @@ object PrayerTimeCalculator {
       set(Calendar.MILLISECOND, 0)
     }
     return cal.timeInMillis
+  }
+
+  fun jamatMinutesFor(schedule: DailyPrayerSchedule, prayer: PrayerType, config: JamatConfig): Double {
+    return if (config.useFixedTime) {
+      (config.fixedHour * 60 + config.fixedMinute).toDouble()
+    } else {
+      schedule.minutesFor(prayer) + config.offsetMinutes
+    }
+  }
+
+  fun jamatEpochMillis(
+    schedule: DailyPrayerSchedule,
+    prayer: PrayerType,
+    config: JamatConfig,
+    tz: TimeZone,
+  ): Long {
+    val totalMinutes = jamatMinutesFor(schedule, prayer, config).roundToInt()
+    val dayCarry = if (totalMinutes >= 1440) 1 else 0
+    val modMinutes = ((totalMinutes % 1440) + 1440) % 1440
+    val cal = Calendar.getInstance(tz).apply {
+      set(Calendar.YEAR, schedule.year)
+      set(Calendar.MONTH, schedule.month - 1)
+      set(Calendar.DAY_OF_MONTH, schedule.day)
+      add(Calendar.DAY_OF_MONTH, dayCarry)
+      set(Calendar.HOUR_OF_DAY, modMinutes / 60)
+      set(Calendar.MINUTE, modMinutes % 60)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    return cal.timeInMillis
+  }
+
+  fun findActiveOrNextJamat(
+    nowMillis: Long,
+    todaySchedule: DailyPrayerSchedule,
+    tomorrowSchedule: DailyPrayerSchedule,
+    settings: PrayerSettings,
+  ): JamatInfo {
+    val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+    for (prayer in PrayerType.obligatoryPrayers) {
+      val config = settings.jamatFor(prayer)
+      val startMillis = prayerEpochMillis(todaySchedule, prayer, tz)
+      val jamatMillis = jamatEpochMillis(todaySchedule, prayer, config, tz)
+      if (jamatMillis > nowMillis) {
+        val inWindow = nowMillis >= startMillis
+        return JamatInfo(
+          prayerType = prayer,
+          jamatEpochMillis = jamatMillis,
+          formattedTime = formatMinutes(jamatMinutesFor(todaySchedule, prayer, config), settings.use24HourFormat),
+          isInActiveJamatWindow = inWindow,
+          isTomorrow = false,
+        )
+      }
+    }
+    val fajrConfig = settings.jamatFor(PrayerType.FAJR)
+    val tomorrowJamatMillis = jamatEpochMillis(tomorrowSchedule, PrayerType.FAJR, fajrConfig, tz)
+    return JamatInfo(
+      prayerType = PrayerType.FAJR,
+      jamatEpochMillis = tomorrowJamatMillis,
+      formattedTime = formatMinutes(jamatMinutesFor(tomorrowSchedule, PrayerType.FAJR, fajrConfig), settings.use24HourFormat),
+      isInActiveJamatWindow = false,
+      isTomorrow = true,
+    )
+  }
+
+  fun calculatePrayerWindowProgress(
+    nowMillis: Long,
+    todaySchedule: DailyPrayerSchedule,
+    tomorrowSchedule: DailyPrayerSchedule,
+    timeZoneId: String,
+  ): Float {
+    val tz = TimeZone.getTimeZone(timeZoneId)
+    val points = PrayerType.obligatoryPrayers.map { prayerEpochMillis(todaySchedule, it, tz) }
+    val nextIdx = points.indexOfFirst { it > nowMillis }
+    return when {
+      nextIdx == 0 -> {
+        val fajr = points.first()
+        val prevIsha = fajr - 8 * 3_600_000L
+        ((nowMillis - prevIsha).toFloat() / (fajr - prevIsha).coerceAtLeast(1L)).coerceIn(0f, 1f)
+      }
+      nextIdx > 0 -> {
+        val prev = points[nextIdx - 1]
+        val next = points[nextIdx]
+        ((nowMillis - prev).toFloat() / (next - prev).coerceAtLeast(1L)).coerceIn(0f, 1f)
+      }
+      else -> {
+        val isha = points.last()
+        val tomorrowFajr = prayerEpochMillis(tomorrowSchedule, PrayerType.FAJR, tz)
+        ((nowMillis - isha).toFloat() / (tomorrowFajr - isha).coerceAtLeast(1L)).coerceIn(0f, 1f)
+      }
+    }
   }
 
   fun formatMinutes(minutesFromMidnight: Double, use24HourFormat: Boolean): String {
@@ -262,16 +376,22 @@ object PrayerTimeCalculator {
     return 2.0 * r * asin(min(1.0, sqrt(a)))
   }
 
-  fun formatHijriDate(year: Int, month: Int, day: Int): String {
+  fun formatHijriDate(year: Int, month: Int, day: Int, adjustmentDays: Int = 0): String {
     return try {
       val gregCal = Calendar.getInstance().apply {
         set(Calendar.YEAR, year)
         set(Calendar.MONTH, month - 1)
         set(Calendar.DAY_OF_MONTH, day)
         set(Calendar.HOUR_OF_DAY, 12)
+        if (adjustmentDays != 0) {
+          add(Calendar.DAY_OF_MONTH, adjustmentDays)
+        }
       }
-      val islamic = IslamicCalendar()
-      islamic.timeInMillis = gregCal.timeInMillis
+      val islamic =
+        IslamicCalendar().apply {
+          calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
+          timeInMillis = gregCal.timeInMillis
+        }
       val hDay = islamic.get(IslamicCalendar.DAY_OF_MONTH)
       val hMonthIdx = islamic.get(IslamicCalendar.MONTH).coerceIn(0, 11)
       val hYear = islamic.get(IslamicCalendar.YEAR)
@@ -281,16 +401,22 @@ object PrayerTimeCalculator {
     }
   }
 
-  fun formatHijriDayOnly(year: Int, month: Int, day: Int): String {
+  fun formatHijriDayOnly(year: Int, month: Int, day: Int, adjustmentDays: Int = 0): String {
     return try {
       val gregCal = Calendar.getInstance().apply {
         set(Calendar.YEAR, year)
         set(Calendar.MONTH, month - 1)
         set(Calendar.DAY_OF_MONTH, day)
         set(Calendar.HOUR_OF_DAY, 12)
+        if (adjustmentDays != 0) {
+          add(Calendar.DAY_OF_MONTH, adjustmentDays)
+        }
       }
-      val islamic = IslamicCalendar()
-      islamic.timeInMillis = gregCal.timeInMillis
+      val islamic =
+        IslamicCalendar().apply {
+          calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
+          timeInMillis = gregCal.timeInMillis
+        }
       islamic.get(IslamicCalendar.DAY_OF_MONTH).toString()
     } catch (_: Throwable) {
       ""

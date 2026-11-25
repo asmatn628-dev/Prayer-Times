@@ -1,11 +1,14 @@
 package com.example.ui.screens
 
 import android.hardware.SensorManager
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,15 +24,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,12 +49,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -53,6 +67,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalSanctuaryColors
@@ -75,6 +90,7 @@ fun QiblaScreen(
   val sanctuaryColors = LocalSanctuaryColors.current
   val haptic = LocalHapticFeedback.current
   val textMeasurer = rememberTextMeasurer()
+  var showCalibrationDialog by remember { mutableStateOf(false) }
 
   // Continuous unwrapped compass azimuth to prevent 359->0 snap
   var unwrappedAzimuth by remember { mutableFloatStateOf(0f) }
@@ -91,14 +107,21 @@ fun QiblaScreen(
       label = "compass_azimuth",
     )
 
-  val rawDiff =
+  val signedDelta =
     if (compass.hasCompassSensor) {
-      val d = ((qiblaBearing - compass.trueNorthAzimuthDeg + 540f) % 360f) - 180f
-      abs(d)
+      ((qiblaBearing - compass.trueNorthAzimuthDeg + 540f) % 360f) - 180f
     } else {
-      999f
+      0f
     }
-  val isAligned = compass.hasCompassSensor && rawDiff <= 5f
+  val rawDiff = if (compass.hasCompassSensor) abs(signedDelta) else 999f
+  val isAligned = compass.hasCompassSensor && rawDiff <= 4f
+
+  val alignmentGlow by
+    animateFloatAsState(
+      targetValue = if (isAligned) 1f else 0f,
+      animationSpec = spring(stiffness = Spring.StiffnessLow),
+      label = "alignment_glow",
+    )
 
   var wasAligned by remember { mutableStateOf(false) }
   LaunchedEffect(isAligned) {
@@ -108,39 +131,80 @@ fun QiblaScreen(
     wasAligned = isAligned
   }
 
+  val badgeContainerColor by
+    animateColorAsState(
+      targetValue =
+        if (isAligned) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surface,
+      label = "qibla_badge_bg",
+    )
+  val badgeBorderColor by
+    animateColorAsState(
+      targetValue =
+        if (isAligned) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant,
+      label = "qibla_badge_border",
+    )
+
   val ringColor = MaterialTheme.colorScheme.outline
   val subtleTickColor = MaterialTheme.colorScheme.outlineVariant
   val primaryColor = MaterialTheme.colorScheme.primary
   val goldColor = sanctuaryColors.goldAccent
   val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+  val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
   val surfaceColor = MaterialTheme.colorScheme.surface
+  val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
   val errorColor = MaterialTheme.colorScheme.error
+  val kaabaBodyColor =
+    if (surfaceColor.luminance() < 0.5f) {
+      MaterialTheme.colorScheme.background
+    } else {
+      MaterialTheme.colorScheme.onSurface
+    }
+
+  val declinationText =
+    remember(compass.declinationDeg) {
+      val sign = if (compass.declinationDeg >= 0f) "+" else ""
+      val hemi = if (compass.declinationDeg >= 0f) "E" else "W"
+      String.format(Locale.US, "%s%.1f° %s", sign, abs(compass.declinationDeg), hemi)
+    }
+
+  val accuracyLabel =
+    when (compass.accuracy) {
+      SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> "High"
+      SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> "Medium"
+      SensorManager.SENSOR_STATUS_ACCURACY_LOW -> "Low"
+      else -> if (compass.hasCompassSensor) "Calibrate" else "No Sensor"
+    }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
       modifier = Modifier.fillMaxSize().widthIn(max = 640.dp),
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      // Header + Location selector chip
       item {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "Qibla Direction",
               style = MaterialTheme.typography.headlineMedium,
               color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-              text = "True North compensated compass",
+              text = "True North · Declination $declinationText",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
+
+          Spacer(modifier = Modifier.width(8.dp))
 
           Surface(
             onClick = onOpenLocationPicker,
@@ -149,116 +213,237 @@ fun QiblaScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.testTag("qibla_location_chip"),
           ) {
-            Text(
-              text = uiState.settings.location.cityName,
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.LocationOn,
+                contentDescription = "Select location",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = uiState.settings.location.cityName,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
         }
       }
 
-      // Alignment status pill
+      // Live Alignment Guidance Pill + Level Warning
       item {
-        Surface(
-          shape = RoundedCornerShape(50),
-          color =
-            if (isAligned) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surface,
-          border =
-            BorderStroke(
-              1.dp,
-              if (isAligned) MaterialTheme.colorScheme.primary
-              else MaterialTheme.colorScheme.outlineVariant,
-            ),
-          modifier = Modifier.testTag("qibla_alignment_badge"),
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = badgeContainerColor,
+            border = BorderStroke(if (isAligned) 1.5.dp else 1.dp, badgeBorderColor),
+            modifier = Modifier.testTag("qibla_alignment_badge"),
           ) {
-            Icon(
-              imageVector = if (isAligned) Icons.Filled.CheckCircle else Icons.Filled.Explore,
-              contentDescription = null,
-              tint = if (isAligned) MaterialTheme.colorScheme.primary else goldColor,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text =
-                when {
-                  !compass.hasCompassSensor -> "Static Qibla Bearing (No magnetometer)"
-                  isAligned -> "Aligned with Qibla"
-                  else -> "Turn ${turnInstruction(qiblaBearing, compass.trueNorthAzimuthDeg)}"
-                },
-              style = MaterialTheme.typography.labelLarge,
-              color =
-                if (isAligned) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = if (isAligned) Icons.Filled.CheckCircle else Icons.Filled.Explore,
+                contentDescription = null,
+                tint = if (isAligned) MaterialTheme.colorScheme.primary else goldColor,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text =
+                  when {
+                    !compass.hasCompassSensor -> "Static Qibla Bearing (No magnetometer)"
+                    isAligned -> "Facing Qibla · Makkah"
+                    else -> "Turn ${turnInstruction(qiblaBearing, compass.trueNorthAzimuthDeg)}"
+                  },
+                style = MaterialTheme.typography.titleSmall,
+                color =
+                  if (isAligned) MaterialTheme.colorScheme.onPrimaryContainer
+                  else MaterialTheme.colorScheme.onSurface,
+              )
+              if (compass.hasCompassSensor && !isAligned) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                  shape = RoundedCornerShape(50),
+                  color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                  Text(
+                    text = "${rawDiff.roundToInt()}°",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                  )
+                }
+              }
+            }
+          }
+
+          if (compass.hasCompassSensor && !compass.isLevel) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.ScreenRotation,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.size(13.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Hold phone flat for peak accuracy",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+            }
           }
         }
       }
 
-      // Compass Canvas
+      // Luxury Sanctuary Compass Dial with Geometric Watermark, Sweep Arc & Bubble Level
       item {
         Box(
           modifier =
             Modifier.fillMaxWidth()
-              .widthIn(max = 320.dp)
+              .widthIn(max = 340.dp)
               .aspectRatio(1f)
-              .padding(8.dp)
+              .padding(4.dp)
               .testTag("qibla_compass_dial"),
           contentAlignment = Alignment.Center,
         ) {
           Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = (minOf(size.width, size.height) / 2f) * 0.92f
+            val radius = (minOf(size.width, size.height) / 2f) * 0.90f
 
-            // Outer glow ring when aligned
-            if (isAligned) {
+            // Ambient alignment radial aura
+            if (alignmentGlow > 0.01f) {
               drawCircle(
-                color = primaryColor.copy(alpha = 0.14f),
-                radius = radius * 1.04f,
+                brush =
+                  Brush.radialGradient(
+                    colors =
+                      listOf(
+                        goldColor.copy(alpha = 0.24f * alignmentGlow),
+                        primaryColor.copy(alpha = 0.14f * alignmentGlow),
+                        Color.Transparent,
+                      ),
+                    center = center,
+                    radius = radius * 1.12f,
+                  ),
+                radius = radius * 1.12f,
                 center = center,
               )
             }
 
-            // Dial surface
+            // Dial backdrop with subtle depth gradient
             drawCircle(
-              color = surfaceColor,
+              brush =
+                Brush.radialGradient(
+                  colors =
+                    listOf(
+                      surfaceColor,
+                      surfaceVariantColor.copy(alpha = 0.45f),
+                    ),
+                  center = center,
+                  radius = radius,
+                ),
               radius = radius,
               center = center,
             )
+
+            // Outer rim & inner concentric rings
             drawCircle(
-              color = if (isAligned) primaryColor else ringColor,
+              color = if (isAligned) goldColor else ringColor,
               radius = radius,
               center = center,
               style = Stroke(width = if (isAligned) 3.dp.toPx() else 1.5.dp.toPx()),
             )
             drawCircle(
-              color = subtleTickColor,
+              color = subtleTickColor.copy(alpha = 0.65f),
               radius = radius * 0.72f,
               center = center,
               style = Stroke(width = 1.dp.toPx()),
             )
-
-            // Fixed phone heading indicator at top
-            drawLine(
-              color = primaryColor,
-              start = Offset(center.x, center.y - radius - 10.dp.toPx()),
-              end = Offset(center.x, center.y - radius + 4.dp.toPx()),
-              strokeWidth = 3.dp.toPx(),
-              cap = StrokeCap.Round,
+            drawCircle(
+              color = subtleTickColor.copy(alpha = 0.4f),
+              radius = radius * 0.42f,
+              center = center,
+              style = Stroke(width = 1.dp.toPx()),
             )
 
-            // Rotating compass rose + Qibla pointer
+            // Sweep arc between phone top heading and Qibla direction
+            if (compass.hasCompassSensor && !isAligned) {
+              val arcRadius = radius * 1.03f
+              val animatedDelta = (((qiblaBearing - animatedAzimuth) % 360f + 540f) % 360f) - 180f
+              drawArc(
+                color = goldColor.copy(alpha = 0.85f),
+                startAngle = -90f,
+                sweepAngle = animatedDelta,
+                useCenter = false,
+                topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                size = Size(arcRadius * 2f, arcRadius * 2f),
+                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+              )
+            }
+
+            // Fixed phone top heading triangle notch
+            val notchPath =
+              Path().apply {
+                moveTo(center.x, center.y - radius + 4.dp.toPx())
+                lineTo(center.x - 6.dp.toPx(), center.y - radius - 8.dp.toPx())
+                lineTo(center.x + 6.dp.toPx(), center.y - radius - 8.dp.toPx())
+                close()
+              }
+            drawPath(
+              path = notchPath,
+              color = if (isAligned) goldColor else primaryColor,
+            )
+
+            // Rotating compass rose + geometric motif + Qibla pointer
             rotate(degrees = -animatedAzimuth, pivot = center) {
-              // Degree tick marks
-              for (deg in 0 until 360 step 10) {
+              // Subtle 8-point sacred geometry (Rub el Hizb) watermark inside dial
+              val geomSize = radius * 0.56f
+              val halfG = geomSize / 2f
+              drawRect(
+                color = subtleTickColor.copy(alpha = 0.25f),
+                topLeft = Offset(center.x - halfG, center.y - halfG),
+                size = Size(geomSize, geomSize),
+                style = Stroke(width = 1.dp.toPx()),
+              )
+              rotate(degrees = 45f, pivot = center) {
+                drawRect(
+                  color = subtleTickColor.copy(alpha = 0.25f),
+                  topLeft = Offset(center.x - halfG, center.y - halfG),
+                  size = Size(geomSize, geomSize),
+                  style = Stroke(width = 1.dp.toPx()),
+                )
+              }
+
+              // Degree tick marks every 5 degrees
+              for (deg in 0 until 360 step 5) {
                 val isMajor = deg % 30 == 0
-                val inner = radius * if (isMajor) 0.86f else 0.91f
+                val isMedium = deg % 10 == 0
+                val inner =
+                  radius *
+                    when {
+                      isMajor -> 0.85f
+                      isMedium -> 0.90f
+                      else -> 0.93f
+                    }
                 val outer = radius * 0.96f
                 val rad = Math.toRadians((deg - 90).toDouble())
                 val start =
@@ -272,7 +457,12 @@ fun QiblaScreen(
                     center.y + (outer * sin(rad)).toFloat(),
                   )
                 drawLine(
-                  color = if (deg == 0) errorColor else if (isMajor) ringColor else subtleTickColor,
+                  color =
+                    when {
+                      deg == 0 -> errorColor
+                      isMajor -> ringColor
+                      else -> subtleTickColor
+                    },
                   start = start,
                   end = end,
                   strokeWidth = if (isMajor) 2.dp.toPx() else 1.dp.toPx(),
@@ -280,106 +470,235 @@ fun QiblaScreen(
                 )
               }
 
-              // Cardinal labels
-              drawCardinal(textMeasurer, "N", 0.0, center, radius * 0.75f, errorColor)
-              drawCardinal(textMeasurer, "E", 90.0, center, radius * 0.75f, onSurfaceColor)
-              drawCardinal(textMeasurer, "S", 180.0, center, radius * 0.75f, onSurfaceColor)
-              drawCardinal(textMeasurer, "W", 270.0, center, radius * 0.75f, onSurfaceColor)
+              // Numeric degree markers every 30 deg (skipping 0/90/180/270 cardinal letters)
+              for (deg in 30 until 360 step 30) {
+                if (deg % 90 != 0) {
+                  drawDegreeMarker(
+                    measurer = textMeasurer,
+                    label = "$deg",
+                    deg = deg.toDouble(),
+                    center = center,
+                    dist = radius * 0.76f,
+                    color = onSurfaceVariantColor.copy(alpha = 0.75f),
+                  )
+                }
+              }
 
-              // Qibla directional arrow rotated to exact bearing
+              // Cardinal labels
+              drawCardinal(textMeasurer, "N", 0.0, center, radius * 0.74f, errorColor)
+              drawCardinal(textMeasurer, "E", 90.0, center, radius * 0.74f, onSurfaceColor)
+              drawCardinal(textMeasurer, "S", 180.0, center, radius * 0.74f, onSurfaceColor)
+              drawCardinal(textMeasurer, "W", 270.0, center, radius * 0.74f, onSurfaceColor)
+
+              // Qibla directional arrow + two-tone faceted needle + Kaaba emblem
               rotate(degrees = qiblaBearing, pivot = center) {
-                val tipY = center.y - radius * 0.68f
+                val tipY = center.y - radius * 0.65f
                 val baseHalfW = 10.dp.toPx()
 
-                val needlePath =
+                // Left bright gold facet
+                val leftFacet =
                   Path().apply {
                     moveTo(center.x, tipY)
                     lineTo(center.x - baseHalfW, center.y)
                     lineTo(center.x, center.y - 8.dp.toPx())
+                    close()
+                  }
+                drawPath(path = leftFacet, color = goldColor)
+
+                // Right deeper facet
+                val rightFacet =
+                  Path().apply {
+                    moveTo(center.x, tipY)
+                    lineTo(center.x, center.y - 8.dp.toPx())
                     lineTo(center.x + baseHalfW, center.y)
                     close()
                   }
-                drawPath(path = needlePath, color = goldColor)
+                drawPath(path = rightFacet, color = goldColor.copy(alpha = 0.72f))
 
-                // Tail
+                // Counter-balance tail
                 drawLine(
                   color = primaryColor.copy(alpha = 0.55f),
                   start = center,
-                  end = Offset(center.x, center.y + radius * 0.36f),
+                  end = Offset(center.x, center.y + radius * 0.34f),
                   strokeWidth = 2.5.dp.toPx(),
                   cap = StrokeCap.Round,
                 )
 
-                // Stylized Kaaba marker near the Qibla needle tip
-                val boxSize = 14.dp.toPx()
-                drawRect(
-                  color = primaryColor,
-                  topLeft = Offset(center.x - boxSize / 2f, tipY - boxSize - 6.dp.toPx()),
-                  size = androidx.compose.ui.geometry.Size(boxSize, boxSize),
+                // Detailed Kaaba emblem at needle tip
+                val boxSize = 16.dp.toPx()
+                val kaabaTopLeft = Offset(center.x - boxSize / 2f, tipY - boxSize - 6.dp.toPx())
+                drawRoundRect(
+                  color = kaabaBodyColor,
+                  topLeft = kaabaTopLeft,
+                  size = Size(boxSize, boxSize),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx()),
                 )
+                // Golden Kiswah Hizam band
                 drawLine(
                   color = goldColor,
-                  start = Offset(center.x - boxSize / 2f, tipY - boxSize - 2.dp.toPx()),
-                  end = Offset(center.x + boxSize / 2f, tipY - boxSize - 2.dp.toPx()),
+                  start = Offset(kaabaTopLeft.x + 1.dp.toPx(), kaabaTopLeft.y + 4.5.dp.toPx()),
+                  end = Offset(kaabaTopLeft.x + boxSize - 1.dp.toPx(), kaabaTopLeft.y + 4.5.dp.toPx()),
                   strokeWidth = 2.dp.toPx(),
+                )
+                // Miniature golden Kaaba door
+                drawRect(
+                  color = goldColor,
+                  topLeft = Offset(center.x - 2.dp.toPx(), kaabaTopLeft.y + boxSize * 0.48f),
+                  size = Size(4.dp.toPx(), boxSize * 0.42f),
                 )
               }
             }
 
-            // Center pivot
-            drawCircle(color = primaryColor, radius = 6.dp.toPx(), center = center)
-            drawCircle(color = goldColor, radius = 2.5.dp.toPx(), center = center)
+            // Center Spirit Bubble Level Ring & Dot
+            val levelRingRadius = 15.dp.toPx()
+            drawCircle(
+              color = surfaceColor.copy(alpha = 0.92f),
+              radius = levelRingRadius,
+              center = center,
+            )
+            drawCircle(
+              color = if (compass.isLevel) primaryColor.copy(alpha = 0.55f) else goldColor.copy(alpha = 0.7f),
+              radius = levelRingRadius,
+              center = center,
+              style = Stroke(width = 1.5.dp.toPx()),
+            )
+
+            val maxBubbleShift = 8.dp.toPx()
+            val dx =
+              if (compass.hasCompassSensor) {
+                (compass.rollDeg / 35f).coerceIn(-1f, 1f) * maxBubbleShift
+              } else {
+                0f
+              }
+            val dy =
+              if (compass.hasCompassSensor) {
+                (compass.pitchDeg / 35f).coerceIn(-1f, 1f) * maxBubbleShift
+              } else {
+                0f
+              }
+            drawCircle(
+              color = if (compass.isLevel) primaryColor else goldColor,
+              radius = 5.dp.toPx(),
+              center = Offset(center.x + dx, center.y + dy),
+            )
           }
         }
       }
 
-      // Bearing & Distance Telemetry Cards
+      // Live Telemetry Strip: Qibla Bearing & Current Heading
       item {
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           MetricCard(
             label = "Qibla Bearing",
             value = String.format(Locale.US, "%.1f° %s", qiblaBearing, cardinalDirection(uiState.qiblaBearingDeg)),
+            highlight = true,
             modifier = Modifier.weight(1f),
           )
           MetricCard(
-            label = "Distance to Makkah",
-            value = String.format(Locale.US, "%,d km", uiState.distanceToMakkahKm.roundToInt()),
+            label = "Phone Heading",
+            value =
+              if (compass.hasCompassSensor) {
+                String.format(
+                  Locale.US,
+                  "%.0f° %s",
+                  compass.trueNorthAzimuthDeg,
+                  cardinalDirection(compass.trueNorthAzimuthDeg.toDouble()),
+                )
+              } else {
+                "Static"
+              },
+            highlight = false,
             modifier = Modifier.weight(1f),
           )
         }
       }
 
-      // Sensor accuracy & calibration note
+      // Distance to Kaaba & Coordinates / Sensor Status
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          MetricCard(
+            label = "Distance to Makkah",
+            value = String.format(Locale.US, "%,d km", uiState.distanceToMakkahKm.roundToInt()),
+            highlight = false,
+            modifier = Modifier.weight(1f),
+          )
+          Surface(
+            onClick = { showCalibrationDialog = true },
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.weight(1f).testTag("qibla_calibration_card"),
+          ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+              Text(
+                text = "Compass Accuracy",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                  modifier =
+                    Modifier.size(8.dp)
+                      .clip(CircleShape)
+                      .background(
+                        when (compass.accuracy) {
+                          SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> MaterialTheme.colorScheme.primary
+                          SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> goldColor
+                          else -> MaterialTheme.colorScheme.error
+                        }
+                      )
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = accuracyLabel,
+                  style = TabularTimeStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Calibration & coordinates guidance footer
       item {
         Surface(
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-          modifier = Modifier.fillMaxWidth(),
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(18.dp))
+              .clickable { showCalibrationDialog = true },
         ) {
           Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
-              imageVector = Icons.Outlined.Info,
+              imageVector =
+                if (compass.hasCompassSensor) Icons.Outlined.MyLocation else Icons.Outlined.Info,
               contentDescription = null,
-              tint = MaterialTheme.colorScheme.secondary,
+              tint = MaterialTheme.colorScheme.primary,
               modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
             val sensorNote =
               when {
                 !compass.hasCompassSensor ->
-                  "This device has no magnetometer. Align top of phone with True North using the ${qiblaBearing.roundToInt()}° bearing above."
+                  "No magnetometer detected. Face ${qiblaBearing.roundToInt()}° from True North (${cardinalDirection(uiState.qiblaBearingDeg)})."
                 compass.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
                   compass.accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW ->
-                  "Low magnetic accuracy. Move your phone in a figure-8 motion away from metal cases or magnets."
+                  "Low magnetic accuracy. Tap here for figure-8 calibration steps away from metal."
                 else ->
-                  "Hold phone flat and rotate until the gold Kaaba pointer aligns with the top notch."
+                  "Center the inner bubble level and align the gold Kaaba pointer with the top notch. Tap for calibration details."
               }
             Text(
               text = sensorNote,
@@ -391,14 +710,73 @@ fun QiblaScreen(
       }
     }
   }
+
+  if (showCalibrationDialog) {
+    AlertDialog(
+      onDismissRequest = { showCalibrationDialog = false },
+      icon = {
+        Icon(
+          imageVector = Icons.Outlined.Explore,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+      },
+      title = {
+        Text("Compass Calibration & Telemetry", style = MaterialTheme.typography.titleLarge)
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Location: ${uiState.settings.location.displayLabel}",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text =
+              String.format(
+                Locale.US,
+                "Coordinates: %.4f°, %.4f°\nMagnetic Declination: %s\nSensor Accuracy: %s",
+                uiState.settings.location.latitude,
+                uiState.settings.location.longitude,
+                declinationText,
+                accuracyLabel,
+              ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text =
+              "To calibrate your magnetometer: hold the phone away from magnetic cases or electronics and slowly trace a figure-8 pattern in the air 3 times, then hold the phone flat until the center bubble sits inside the ring.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showCalibrationDialog = false }) { Text("Done") }
+      },
+    )
+  }
 }
 
 @Composable
-private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
+private fun MetricCard(
+  label: String,
+  value: String,
+  highlight: Boolean,
+  modifier: Modifier = Modifier,
+) {
   Surface(
     shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    color =
+      if (highlight) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+      else MaterialTheme.colorScheme.surface,
+    border =
+      BorderStroke(
+        1.dp,
+        if (highlight) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        else MaterialTheme.colorScheme.outlineVariant,
+      ),
     modifier = modifier,
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
@@ -411,7 +789,9 @@ private fun MetricCard(label: String, value: String, modifier: Modifier = Modifi
       Text(
         text = value,
         style = TabularTimeStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurface,
+        color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }
@@ -431,7 +811,29 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardinal(
   val result =
     measurer.measure(
       text = letter,
-      style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = color),
+      style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color),
+    )
+  drawText(
+    textLayoutResult = result,
+    topLeft = Offset(x - result.size.width / 2f, y - result.size.height / 2f),
+  )
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDegreeMarker(
+  measurer: TextMeasurer,
+  label: String,
+  deg: Double,
+  center: Offset,
+  dist: Float,
+  color: Color,
+) {
+  val rad = Math.toRadians(deg - 90.0)
+  val x = center.x + (dist * cos(rad)).toFloat()
+  val y = center.y + (dist * sin(rad)).toFloat()
+  val result =
+    measurer.measure(
+      text = label,
+      style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, color = color),
     )
   drawText(
     textLayoutResult = result,
@@ -440,8 +842,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardinal(
 }
 
 private fun cardinalDirection(deg: Double): String {
-  val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-  return dirs[((deg + 22.5) / 45.0).toInt() % 8]
+  val dirs = arrayOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
+  return dirs[((deg + 11.25) / 22.5).toInt() % 16]
 }
 
 private fun turnInstruction(qiblaDeg: Float, currentDeg: Float): String {

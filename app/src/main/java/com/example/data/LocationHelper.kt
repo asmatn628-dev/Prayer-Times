@@ -104,7 +104,9 @@ class LocationHelper(private val context: Context) {
   ): SavedLocation =
     withContext(Dispatchers.IO) {
       val nearestOffline = OfflineCitiesDirectory.findNearestCity(latitude, longitude)
-      val tzId = TimeZone.getDefault().id
+      val tzId =
+        nearestOffline?.timeZoneId
+          ?: OfflineCitiesDirectory.inferTimeZoneId(latitude, longitude, TimeZone.getDefault().id)
 
       val geocoded =
         withTimeoutOrNull(3_000L) {
