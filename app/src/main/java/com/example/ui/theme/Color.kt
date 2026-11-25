@@ -52,3 +52,11 @@ val LightHeroScrimStart = Color(0xBF0B2E26)
 val LightHeroScrimEnd = Color(0xE6071F19)
 val DarkHeroScrimStart = Color(0xC7081512)
 val DarkHeroScrimEnd = Color(0xEB050D0B)
+
+val PlayBadgeBg = Color(0xEB101216)
+val PlayBlue = Color(0xFF4285F4)
+val PlayGreen = Color(0xFF34A853)
+val PlayRed = Color(0xFFEA4335)
+val PlayYellow = Color(0xFFFBBC05)
+val ShareDesiTint = Color(0xFFB2DFD4)
+

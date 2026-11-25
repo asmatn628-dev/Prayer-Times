@@ -1,0 +1,644 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
+import androidx.annotation.DrawableRes
+import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
+import com.example.data.DailyHadith
+import com.example.domain.PrayerTimeCalculator
+import com.example.model.HadithLanguage
+import com.example.model.PrayerType
+import com.example.ui.viewmodel.PrayerUiState
+import java.io.File
+import java.io.FileOutputStream
+
+enum class ShareBackgroundOption(
+  val title: String,
+  @DrawableRes val drawableRes: Int,
+) {
+  EMERALD_HORIZON("Emerald Sky", R.drawable.img_prayer_sky_header_1795572860120),
+  GOLDEN_ARCH("Golden Arch", R.drawable.img_share_bg_arch_1795577930531),
+  CRESCENT_NIGHT("Crescent Night", R.drawable.img_share_bg_crescent_1795577930307),
+  DAWN_VALLEY("Dawn Valley", R.drawable.img_share_bg_dawn_1795577931506),
+}
+
+object PrayerCardRenderer {
+  private const val CARD_WIDTH = 1080
+  private const val CARD_HEIGHT = 1480
+
+  fun sharePrayerCard(
+    context: Context,
+    uiState: PrayerUiState,
+    background: ShareBackgroundOption,
+    includeJamat: Boolean,
+    includeBikrami: Boolean,
+    includeHadith: Boolean,
+  ): Boolean {
+    val bitmap =
+      renderCardBitmap(
+        context = context,
+        uiState = uiState,
+        background = background,
+        includeJamat = includeJamat,
+        includeBikrami = includeBikrami,
+        includeHadith = includeHadith,
+      )
+    return try {
+      val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
+      val outFile = File(shareDir, "prayer_times_share.png")
+      FileOutputStream(outFile).use { fos ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 96, fos)
+      }
+      bitmap.recycle()
+
+      val authority = "${context.packageName}.fileprovider"
+      val contentUri = FileProvider.getUriForFile(context, authority, outFile)
+
+      val sendIntent =
+        Intent(Intent.ACTION_SEND).apply {
+          type = "image/png"
+          putExtra(Intent.EXTRA_STREAM, contentUri)
+          putExtra(
+            Intent.EXTRA_SUBJECT,
+            "${uiState.settings.location.cityName} Prayer Times · ${uiState.todayHijriDisplay}",
+          )
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+      val chooser =
+        Intent.createChooser(sendIntent, "Share Prayer Times Card").apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(chooser)
+      true
+    } catch (_: Throwable) {
+      bitmap.recycle()
+      false
+    }
+  }
+
+  private fun renderCardBitmap(
+    context: Context,
+    uiState: PrayerUiState,
+    background: ShareBackgroundOption,
+    includeJamat: Boolean,
+    includeBikrami: Boolean,
+    includeHadith: Boolean,
+  ): Bitmap {
+    val bmp = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val schedule = uiState.todaySchedule
+    val settings = uiState.settings
+    val arabicTypeface = ResourcesCompat.getFont(context, R.font.amiri) ?: Typeface.DEFAULT
+    val arabicBoldTypeface = ResourcesCompat.getFont(context, R.font.amiri_bold) ?: arabicTypeface
+    val urduTypeface = ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu) ?: Typeface.DEFAULT
+    val urduBoldTypeface = ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu_bold) ?: urduTypeface
+
+    // 1. Center-cropped Background Artwork
+    val bgBitmap = BitmapFactory.decodeResource(context.resources, background.drawableRes)
+    if (bgBitmap != null) {
+      drawCenterCrop(canvas, bgBitmap, CARD_WIDTH.toFloat(), CARD_HEIGHT.toFloat())
+      bgBitmap.recycle()
+    } else {
+      canvas.drawColor(Color.parseColor("#0D2622"))
+    }
+
+    // 2. Refined Dark Sanctuary Gradient Scrim for guaranteed legibility
+    val scrimPaint = Paint().apply {
+      shader =
+        LinearGradient(
+          0f,
+          0f,
+          0f,
+          CARD_HEIGHT.toFloat(),
+          intArrayOf(
+            Color.argb(185, 8, 22, 20),
+            Color.argb(155, 8, 24, 21),
+            Color.argb(205, 6, 18, 16),
+            Color.argb(238, 5, 14, 13),
+          ),
+          floatArrayOf(0f, 0.35f, 0.72f, 1f),
+          Shader.TileMode.CLAMP,
+        )
+    }
+    canvas.drawRect(0f, 0f, CARD_WIDTH.toFloat(), CARD_HEIGHT.toFloat(), scrimPaint)
+
+    val margin = 64f
+    val contentWidth = CARD_WIDTH - margin * 2f
+    val gold = Color.parseColor("#E5C158")
+    val softWhite = Color.argb(215, 255, 255, 255)
+    val mutedWhite = Color.argb(165, 255, 255, 255)
+
+    // Subtle decorative gold frame inset
+    val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 2f
+      color = Color.argb(75, 229, 193, 88)
+    }
+    canvas.drawRoundRect(
+      RectF(28f, 28f, CARD_WIDTH - 28f, CARD_HEIGHT - 28f),
+      38f,
+      38f,
+      framePaint,
+    )
+
+    var y = 84f
+
+    // 3. Location Pill + Header Tag
+    val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(95, 255, 255, 255)
+      style = Paint.Style.STROKE
+      strokeWidth = 1.5f
+    }
+    val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(65, 13, 38, 34)
+    }
+    val locText = uiState.settings.location.displayLabel
+    val locPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 28f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val locWidth = locPaint.measureText(locText)
+    val pillRect = RectF(margin, y, (margin + locWidth + 56f).coerceAtMost(CARD_WIDTH - margin), y + 54f)
+    canvas.drawRoundRect(pillRect, 27f, 27f, pillBgPaint)
+    canvas.drawRoundRect(pillRect, 27f, 27f, pillPaint)
+    canvas.drawText(locText, margin + 28f, y + 37f, locPaint)
+
+    val methodPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = mutedWhite
+      textSize = 24f
+      textAlign = Paint.Align.RIGHT
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    }
+    canvas.drawText(
+      settings.calculationMethod.shortName.uppercase(),
+      CARD_WIDTH - margin,
+      y + 36f,
+      methodPaint,
+    )
+
+    y += 96f
+
+    // 4. Hijri Date (Gold), Gregorian Date & Bikrami (Desi) Date
+    val hijriPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = gold
+      textSize = 42f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val hijriSpannable = SpannableStringBuilder(uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" })
+    if (uiState.todayHijriArabicMonth.isNotBlank()) {
+      hijriSpannable.append(" · ")
+      val parts = uiState.todayHijriArabicMonth.split(" / ", limit = 2)
+      val arStart = hijriSpannable.length
+      hijriSpannable.append(parts[0])
+      hijriSpannable.setSpan(
+        CustomTypefaceSpan(arabicBoldTypeface),
+        arStart,
+        hijriSpannable.length,
+        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+      )
+      if (parts.size > 1) {
+        hijriSpannable.append(" / ")
+        val urStart = hijriSpannable.length
+        hijriSpannable.append(parts[1])
+        hijriSpannable.setSpan(
+          CustomTypefaceSpan(urduBoldTypeface),
+          urStart,
+          hijriSpannable.length,
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+      }
+    }
+    val hijriLayout =
+      StaticLayout.Builder.obtain(hijriSpannable, 0, hijriSpannable.length, hijriPaint, contentWidth.toInt())
+        .setLineSpacing(0f, 1.15f)
+        .setMaxLines(2)
+        .build()
+    canvas.save()
+    canvas.translate(margin, y)
+    hijriLayout.draw(canvas)
+    canvas.restore()
+    y += hijriLayout.height + 10f
+
+    val gregPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = softWhite
+      textSize = 29f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    }
+    canvas.drawText(uiState.gregorianDateText, margin, y + 26f, gregPaint)
+    y += 40f
+
+    if (includeBikrami && uiState.todayBikramiDisplay.isNotBlank()) {
+      val desiPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(230, 178, 223, 212)
+        textSize = 28f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      }
+      val desiSpannable = SpannableStringBuilder("Desi: ${uiState.todayBikramiDisplay}")
+      if (uiState.todayBikramiUrduMonth.isNotBlank()) {
+        desiSpannable.append(" · ")
+        val urStart = desiSpannable.length
+        desiSpannable.append(uiState.todayBikramiUrduMonth)
+        desiSpannable.setSpan(
+          CustomTypefaceSpan(urduTypeface),
+          urStart,
+          desiSpannable.length,
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+      }
+      val desiLayout =
+        StaticLayout.Builder.obtain(desiSpannable, 0, desiSpannable.length, desiPaint, contentWidth.toInt())
+          .setLineSpacing(0f, 1.15f)
+          .setMaxLines(1)
+          .build()
+      canvas.save()
+      canvas.translate(margin, y)
+      desiLayout.draw(canvas)
+      canvas.restore()
+      y += desiLayout.height + 8f
+    }
+
+    y += 14f
+
+    // 5. Glassmorphic Prayer Schedule Table
+    val rowHeight = 82f
+    val headerExtra = if (includeJamat) 42f else 18f
+    val tableHeight = headerExtra + PrayerType.entries.size * rowHeight + 16f
+    val tableRect = RectF(margin, y, CARD_WIDTH - margin, y + tableHeight)
+    val tableBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(145, 10, 26, 23)
+    }
+    val tableBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 1.8f
+      color = Color.argb(70, 255, 255, 255)
+    }
+    canvas.drawRoundRect(tableRect, 30f, 30f, tableBgPaint)
+    canvas.drawRoundRect(tableRect, 30f, 30f, tableBorderPaint)
+
+    var rowY = y + if (includeJamat) 40f else 16f
+    if (includeJamat) {
+      val colPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = mutedWhite
+        textSize = 22f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      }
+      canvas.drawText("PRAYER", margin + 32f, rowY - 8f, colPaint)
+      colPaint.textAlign = Paint.Align.RIGHT
+      canvas.drawText("BEGINS", CARD_WIDTH - margin - 210f, rowY - 8f, colPaint)
+      colPaint.color = gold
+      canvas.drawText("JAMAT", CARD_WIDTH - margin - 32f, rowY - 8f, colPaint)
+      rowY += 10f
+    }
+
+    val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 33f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val arabicNamePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = mutedWhite
+      textSize = 28f
+      typeface = arabicTypeface
+    }
+    val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 33f
+      textAlign = Paint.Align.RIGHT
+      typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val jamatPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = gold
+      textSize = 30f
+      textAlign = Paint.Align.RIGHT
+      typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    val dividerPaint = Paint().apply {
+      color = Color.argb(42, 255, 255, 255)
+      strokeWidth = 1.2f
+    }
+
+    val nextPrayer = uiState.nextPrayer
+    PrayerType.entries.forEachIndexed { idx, prayer ->
+      val isNext = nextPrayer != null && !nextPrayer.isTomorrow && nextPrayer.prayerType == prayer
+      if (isNext) {
+        val hiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = Color.argb(48, 229, 193, 88)
+        }
+        canvas.drawRoundRect(
+          RectF(margin + 14f, rowY + 4f, CARD_WIDTH - margin - 14f, rowY + rowHeight - 4f),
+          18f,
+          18f,
+          hiPaint,
+        )
+      }
+
+      val centerY = rowY + rowHeight / 2f + 11f
+      namePaint.color = if (isNext) gold else if (prayer.isObligatory) Color.WHITE else softWhite
+      canvas.drawText(prayer.displayName, margin + 32f, centerY, namePaint)
+      val nameW = namePaint.measureText(prayer.displayName)
+      canvas.drawText("  ${prayer.arabicName}", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
+
+      val timeText =
+        if (schedule != null) {
+          PrayerTimeCalculator.formatMinutes(schedule.minutesFor(prayer), settings.use24HourFormat)
+        } else {
+          "--:--"
+        }
+
+      if (includeJamat) {
+        timePaint.color = if (isNext) gold else Color.WHITE
+        canvas.drawText(timeText, CARD_WIDTH - margin - 210f, centerY, timePaint)
+        val jText =
+          if (prayer.isObligatory && schedule != null) {
+            PrayerTimeCalculator.formatMinutes(
+              PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, settings.jamatFor(prayer)),
+              settings.use24HourFormat,
+            )
+          } else {
+            "—"
+          }
+        canvas.drawText(jText, CARD_WIDTH - margin - 32f, centerY, jamatPaint)
+      } else {
+        timePaint.color = if (isNext) gold else Color.WHITE
+        canvas.drawText(timeText, CARD_WIDTH - margin - 32f, centerY, timePaint)
+      }
+
+      if (idx < PrayerType.entries.lastIndex) {
+        canvas.drawLine(
+          margin + 28f,
+          rowY + rowHeight,
+          CARD_WIDTH - margin - 28f,
+          rowY + rowHeight,
+          dividerPaint,
+        )
+      }
+      rowY += rowHeight
+    }
+
+    y = tableRect.bottom + 24f
+
+    // 6. Hadith of the Day Box (toggled ON by default)
+    val footerTop = CARD_HEIGHT - 168f
+    if (includeHadith && y + 120f < footerTop) {
+      val hadith: DailyHadith = uiState.dailyHadith
+      val isRtl = hadith.language.isRtl
+      val maxBoxHeight = (footerTop - y - 22f).coerceAtLeast(130f)
+      val hadithBodyTypeface =
+        when (hadith.language) {
+          HadithLanguage.ARABIC -> arabicTypeface
+          HadithLanguage.URDU -> urduTypeface
+          HadithLanguage.HINDI -> Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+          HadithLanguage.ENGLISH -> Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+        }
+      val hadithTitleTypeface =
+        when (hadith.language) {
+          HadithLanguage.ARABIC -> arabicBoldTypeface
+          HadithLanguage.URDU -> urduBoldTypeface
+          else -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+      val hadithBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = softWhite
+        textSize =
+          when (hadith.language) {
+            HadithLanguage.URDU -> 25f
+            HadithLanguage.ARABIC -> 29f
+            else -> 25f
+          }
+        typeface = hadithBodyTypeface
+      }
+      val quoteText = if (isRtl) hadith.text else "“${hadith.text}”"
+      val textAvailWidth = (contentWidth - 60f).toInt()
+      val hadithLayout =
+        StaticLayout.Builder.obtain(quoteText, 0, quoteText.length, hadithBodyPaint, textAvailWidth)
+          .setAlignment(if (isRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+          .setLineSpacing(
+            0f,
+            when (hadith.language) {
+              HadithLanguage.URDU -> 1.28f
+              HadithLanguage.ARABIC -> 1.16f
+              else -> 1.08f
+            },
+          )
+          .setMaxLines(if (hadith.language == HadithLanguage.URDU) 3 else 4)
+          .setEllipsize(android.text.TextUtils.TruncateAt.END)
+          .build()
+
+      val topOffset = if (hadith.language == HadithLanguage.URDU) 56f else 50f
+      val bottomPad = if (hadith.language == HadithLanguage.URDU) 52f else 44f
+      val boxHeight = (topOffset + hadithLayout.height + bottomPad).coerceAtMost(maxBoxHeight)
+      val hadithRect = RectF(margin, y, CARD_WIDTH - margin, y + boxHeight)
+
+      val hBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(135, 15, 38, 34)
+      }
+      val hStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        color = Color.argb(95, 229, 193, 88)
+      }
+      canvas.drawRoundRect(hadithRect, 24f, 24f, hBgPaint)
+      canvas.drawRoundRect(hadithRect, 24f, 24f, hStrokePaint)
+
+      val hTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = gold
+        textSize = if (isRtl) 23f else 21f
+        textAlign = if (isRtl) Paint.Align.RIGHT else Paint.Align.LEFT
+        typeface = hadithTitleTypeface
+      }
+      canvas.drawText(
+        hadith.language.sectionTitle,
+        if (isRtl) CARD_WIDTH - margin - 30f else margin + 30f,
+        y + 36f,
+        hTitlePaint,
+      )
+
+      canvas.save()
+      canvas.translate(margin + 30f, y + topOffset)
+      hadithLayout.draw(canvas)
+      canvas.restore()
+
+      val hRefPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = mutedWhite
+        textSize = if (isRtl) 22f else 21f
+        textAlign = if (isRtl) Paint.Align.LEFT else Paint.Align.RIGHT
+        typeface = hadithBodyTypeface
+      }
+      canvas.drawText(
+        "— ${hadith.reference}",
+        if (isRtl) margin + 30f else CARD_WIDTH - margin - 30f,
+        hadithRect.bottom - 18f,
+        hRefPaint,
+      )
+    }
+
+    // 7. Footer Branding Bar: App Logo + App Name + Google Play Store Icon Badge
+    val brandTop = CARD_HEIGHT - 144f
+    val brandLinePaint = Paint().apply {
+      color = Color.argb(55, 255, 255, 255)
+      strokeWidth = 1.5f
+    }
+    canvas.drawLine(margin, brandTop, CARD_WIDTH - margin, brandTop, brandLinePaint)
+
+    val logoSize = 84f
+    val logoLeft = margin
+    val logoTop = brandTop + 22f
+    val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.prayer_app_icon_fg_1795572859891)
+    val logoRect = RectF(logoLeft, logoTop, logoLeft + logoSize, logoTop + logoSize)
+    if (logoBitmap != null) {
+      drawRoundedBitmap(canvas, logoBitmap, logoRect, 20f)
+      logoBitmap.recycle()
+    }
+    val logoBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 2f
+      color = Color.argb(140, 229, 193, 88)
+    }
+    canvas.drawRoundRect(logoRect, 20f, 20f, logoBorderPaint)
+
+    val appNamePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 34f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val appTaglinePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = mutedWhite
+      textSize = 22f
+    }
+    canvas.drawText(context.getString(R.string.app_name), logoLeft + logoSize + 20f, logoTop + 36f, appNamePaint)
+    canvas.drawText("Daily Salah · Qibla · Hijri & Desi", logoLeft + logoSize + 20f, logoTop + 68f, appTaglinePaint)
+
+    // Google Play Store Badge on bottom right
+    drawPlayStoreBadge(canvas, rightX = CARD_WIDTH - margin, topY = logoTop + 4f)
+
+    return bmp
+  }
+
+  private fun drawCenterCrop(canvas: Canvas, src: Bitmap, destW: Float, destH: Float) {
+    val scale = maxOf(destW / src.width.toFloat(), destH / src.height.toFloat())
+    val dx = (destW - src.width * scale) / 2f
+    val dy = (destH - src.height * scale) / 2f
+    val matrix = Matrix().apply {
+      setScale(scale, scale)
+      postTranslate(dx, dy)
+    }
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    canvas.drawBitmap(src, matrix, paint)
+  }
+
+  private fun drawRoundedBitmap(canvas: Canvas, src: Bitmap, dest: RectF, radius: Float) {
+    val scaled = Bitmap.createScaledBitmap(src, dest.width().toInt(), dest.height().toInt(), true)
+    val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    val shaderMatrix = Matrix().apply { setTranslate(dest.left, dest.top) }
+    shader.setLocalMatrix(shaderMatrix)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
+    canvas.drawRoundRect(dest, radius, radius, paint)
+    if (scaled != src) scaled.recycle()
+  }
+
+  private fun drawPlayStoreBadge(canvas: Canvas, rightX: Float, topY: Float) {
+    val badgeW = 292f
+    val badgeH = 78f
+    val rect = RectF(rightX - badgeW, topY, rightX, topY + badgeH)
+
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 16, 18, 22) }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 1.8f
+      color = Color.argb(145, 255, 255, 255)
+    }
+    canvas.drawRoundRect(rect, 16f, 16f, bgPaint)
+    canvas.drawRoundRect(rect, 16f, 16f, borderPaint)
+
+    // Multi-color Play Store Triangle Logo
+    val iconLeft = rect.left + 20f
+    val iconTop = rect.top + 17f
+    val iconSize = 44f
+    val cx = iconLeft
+    val cy = iconTop
+    val midY = cy + iconSize / 2f
+
+    // Blue left facet
+    val bluePath = Path().apply {
+      moveTo(cx, cy + 2f)
+      lineTo(cx, cy + iconSize - 2f)
+      lineTo(cx + iconSize * 0.56f, midY)
+      close()
+    }
+    canvas.drawPath(bluePath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4285F4") })
+
+    // Green top facet
+    val greenPath = Path().apply {
+      moveTo(cx, cy + 2f)
+      lineTo(cx + iconSize * 0.72f, midY - iconSize * 0.16f)
+      lineTo(cx + iconSize * 0.56f, midY)
+      close()
+    }
+    canvas.drawPath(greenPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#34A853") })
+
+    // Red/Coral bottom facet
+    val redPath = Path().apply {
+      moveTo(cx, cy + iconSize - 2f)
+      lineTo(cx + iconSize * 0.56f, midY)
+      lineTo(cx + iconSize * 0.72f, midY + iconSize * 0.16f)
+      close()
+    }
+    canvas.drawPath(redPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EA4335") })
+
+    // Yellow tip facet
+    val yellowPath = Path().apply {
+      moveTo(cx + iconSize * 0.56f, midY)
+      lineTo(cx + iconSize * 0.72f, midY - iconSize * 0.16f)
+      lineTo(cx + iconSize, midY)
+      lineTo(cx + iconSize * 0.72f, midY + iconSize * 0.16f)
+      close()
+    }
+    canvas.drawPath(yellowPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FBBC05") })
+
+    val getItOnPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(190, 255, 255, 255)
+      textSize = 15f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val playTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 28f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val textX = iconLeft + iconSize + 14f
+    canvas.drawText("GET IT ON", textX, rect.top + 30f, getItOnPaint)
+    canvas.drawText("Google Play", textX, rect.top + 59f, playTitlePaint)
+  }
+
+  private class CustomTypefaceSpan(private val customTypeface: Typeface) : MetricAffectingSpan() {
+    override fun updateDrawState(tp: TextPaint) {
+      tp.typeface = customTypeface
+    }
+
+    override fun updateMeasureState(tp: TextPaint) {
+      tp.typeface = customTypeface
+    }
+  }
+}

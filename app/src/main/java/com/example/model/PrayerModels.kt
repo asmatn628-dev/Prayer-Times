@@ -83,6 +83,24 @@ enum class ThemeMode(val displayName: String) {
   DARK("Dark"),
 }
 
+enum class HadithLanguage(
+  val code: String,
+  val displayName: String,
+  val nativeLabel: String,
+  val sectionTitle: String,
+  val isRtl: Boolean,
+) {
+  ENGLISH("en", "English", "English", "HADITH OF THE DAY", false),
+  ARABIC("ar", "Arabic", "العربية", "حديث اليوم", true),
+  URDU("ur", "Urdu", "اردو", "آج کی حدیث", true),
+  HINDI("hi", "Hindi", "हिन्दी", "आज की हदीस", false);
+
+  companion object {
+    fun fromCode(code: String?): HadithLanguage =
+      entries.firstOrNull { it.code == code } ?: ENGLISH
+  }
+}
+
 data class PrayerAlertConfig(
   val enabled: Boolean = true,
   val sound: AdhanSound = AdhanSound.MAKKAH,
@@ -152,6 +170,7 @@ data class PrayerSettings(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val persistentPanelEnabled: Boolean = false,
   val showJamatTimings: Boolean = true,
+  val hadithLanguage: HadithLanguage = HadithLanguage.ENGLISH,
   val jamatConfigs: Map<PrayerType, JamatConfig> = defaultJamatConfigs(),
   val alerts: Map<PrayerType, PrayerAlertConfig> = defaultAlerts(),
 ) {

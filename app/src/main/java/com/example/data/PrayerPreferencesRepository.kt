@@ -15,6 +15,7 @@ import com.example.model.AdhanSound
 import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
 import com.example.model.DhikrPhrase
+import com.example.model.HadithLanguage
 import com.example.model.HighLatitudeMethod
 import com.example.model.JamatConfig
 import com.example.model.PrayerAlertConfig
@@ -77,6 +78,14 @@ class PrayerPreferencesRepository(private val context: Context) {
     val HIJRI_ARABIC_MONTH = stringPreferencesKey("web_hijri_arabic_month")
     val HIJRI_REGION_LABEL = stringPreferencesKey("web_hijri_region_label")
     val HIJRI_FROM_WEB = booleanPreferencesKey("web_hijri_from_web")
+
+    // Cached daily Hadith keys
+    val HADITH_DATE_KEY = stringPreferencesKey("web_hadith_date_key")
+    val HADITH_TEXT = stringPreferencesKey("web_hadith_text")
+    val HADITH_REF = stringPreferencesKey("web_hadith_ref")
+    val HADITH_LANG = stringPreferencesKey("web_hadith_lang")
+    val HADITH_FROM_WEB = booleanPreferencesKey("web_hadith_from_web")
+    val HADITH_SETTING_LANG = stringPreferencesKey("hadith_setting_lang")
   }
 
   val settingsFlow: Flow<PrayerSettings> =
@@ -97,6 +106,23 @@ class PrayerPreferencesRepository(private val context: Context) {
           arabicMonth = prefs[Keys.HIJRI_ARABIC_MONTH] ?: "",
           regionLabel = prefs[Keys.HIJRI_REGION_LABEL] ?: "",
           isFromWeb = prefs[Keys.HIJRI_FROM_WEB] ?: false,
+        )
+      } else {
+        null
+      }
+    }
+
+  val cachedHadithFlow: Flow<DailyHadith?> =
+    context.prayerDataStore.data.map { prefs ->
+      val key = prefs[Keys.HADITH_DATE_KEY]
+      val text = prefs[Keys.HADITH_TEXT]
+      if (key != null && !text.isNullOrBlank()) {
+        DailyHadith(
+          dateKey = key,
+          text = text,
+          reference = prefs[Keys.HADITH_REF] ?: "Hadith of the Day",
+          language = HadithLanguage.fromCode(prefs[Keys.HADITH_LANG]),
+          isFromWeb = prefs[Keys.HADITH_FROM_WEB] ?: false,
         )
       } else {
         null
@@ -178,6 +204,7 @@ class PrayerPreferencesRepository(private val context: Context) {
       themeMode = themeMode,
       persistentPanelEnabled = prefs[Keys.PERSISTENT_PANEL] ?: false,
       showJamatTimings = prefs[Keys.SHOW_JAMAT] ?: true,
+      hadithLanguage = HadithLanguage.fromCode(prefs[Keys.HADITH_SETTING_LANG]),
       jamatConfigs = jamatConfigs,
       alerts = alerts,
     )
@@ -281,6 +308,10 @@ class PrayerPreferencesRepository(private val context: Context) {
     context.prayerDataStore.edit { it[Keys.SHOW_JAMAT] = enabled }
   }
 
+  suspend fun setHadithLanguage(language: HadithLanguage) {
+    context.prayerDataStore.edit { it[Keys.HADITH_SETTING_LANG] = language.code }
+  }
+
   suspend fun updateJamatConfig(prayer: PrayerType, config: JamatConfig) {
     context.prayerDataStore.edit { prefs ->
       prefs[Keys.jamatFixed(prayer)] = config.useFixedTime
@@ -370,6 +401,16 @@ class PrayerPreferencesRepository(private val context: Context) {
       prefs[Keys.HIJRI_ARABIC_MONTH] = result.arabicMonth
       prefs[Keys.HIJRI_REGION_LABEL] = result.regionLabel
       prefs[Keys.HIJRI_FROM_WEB] = result.isFromWeb
+    }
+  }
+
+  suspend fun saveCachedHadith(hadith: DailyHadith) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.HADITH_DATE_KEY] = hadith.dateKey
+      prefs[Keys.HADITH_TEXT] = hadith.text
+      prefs[Keys.HADITH_REF] = hadith.reference
+      prefs[Keys.HADITH_LANG] = hadith.language.code
+      prefs[Keys.HADITH_FROM_WEB] = hadith.isFromWeb
     }
   }
 

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DhikrPhrase
+import com.example.ui.theme.ArabicFontFamily
 import com.example.ui.theme.LocalSanctuaryColors
 import com.example.ui.theme.TabularHeroCountdownStyle
 import com.example.ui.theme.TabularTimeStyle
@@ -195,7 +196,12 @@ fun TasbeehScreen(
           ) {
             Text(
               text = tasbeeh.selectedPhrase.arabic,
-              style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
+              style =
+                MaterialTheme.typography.headlineMedium.copy(
+                  fontFamily = ArabicFontFamily,
+                  fontSize = 32.sp,
+                  lineHeight = 50.sp,
+                ),
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
             )

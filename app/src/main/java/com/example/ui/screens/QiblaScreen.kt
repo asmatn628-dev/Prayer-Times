@@ -96,7 +96,8 @@ fun QiblaScreen(
   var unwrappedAzimuth by remember { mutableFloatStateOf(0f) }
   LaunchedEffect(compass.trueNorthAzimuthDeg) {
     val target = compass.trueNorthAzimuthDeg
-    val delta = ((target - (unwrappedAzimuth % 360f) + 540f) % 360f) - 180f
+    val currentMod = ((unwrappedAzimuth % 360f) + 360f) % 360f
+    val delta = (((target - currentMod) + 540f) % 360f + 360f) % 360f - 180f
     unwrappedAzimuth += delta
   }
 
@@ -278,7 +279,7 @@ fun QiblaScreen(
                   color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                   Text(
-                    text = "${rawDiff.roundToInt()}°",
+                    text = String.format(Locale.US, "%.1f°", rawDiff),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -594,24 +595,24 @@ fun QiblaScreen(
           MetricCard(
             label = "Qibla Bearing",
             value = String.format(Locale.US, "%.1f° %s", qiblaBearing, cardinalDirection(uiState.qiblaBearingDeg)),
-            highlight = true,
+            highlight = isAligned,
             modifier = Modifier.weight(1f),
           )
           MetricCard(
-            label = "Phone Heading",
+            label = "Device Heading",
             value =
               if (compass.hasCompassSensor) {
                 String.format(
                   Locale.US,
-                  "%.0f° %s",
+                  "%.1f° %s",
                   compass.trueNorthAzimuthDeg,
                   cardinalDirection(compass.trueNorthAzimuthDeg.toDouble()),
                 )
               } else {
                 "Static"
               },
-            highlight = false,
-            modifier = Modifier.weight(1f),
+            highlight = compass.hasCompassSensor && !isAligned,
+            modifier = Modifier.weight(1f).testTag("qibla_device_heading_card"),
           )
         }
       }

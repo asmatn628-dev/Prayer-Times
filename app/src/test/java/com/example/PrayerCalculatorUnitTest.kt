@@ -103,8 +103,8 @@ class PrayerCalculatorUnitTest {
       }
       """.trimIndent()
     val parsed = com.example.data.HijriDateHelper.parseAlAdhanResponse("2026-11-24", sampleJson)
-    assertEquals("14 Jumada al-Akhirah 1448 AH", parsed?.formattedDate)
-    assertEquals("جمادى الآخرة", parsed?.arabicMonth)
+    assertEquals("14 Jumada al-Thani / Jamadi-us-Sani 1448 AH", parsed?.formattedDate)
+    assertEquals("جمادى الآخرة / جمادی الثانی", parsed?.arabicMonth)
     assertEquals(true, parsed?.isFromWeb)
   }
 
@@ -226,7 +226,7 @@ class PrayerCalculatorUnitTest {
       )
     val rajanpurProfile = com.example.domain.LocationMethodResolver.resolveForLocation(rajanpur)
     assertEquals(com.example.domain.HijriCalendarAuthority.SOUTH_ASIA, rajanpurProfile.hijriAuthority)
-    assertEquals(-1, rajanpurProfile.hijriDayAdjustment)
+    assertEquals(0, rajanpurProfile.hijriDayAdjustment)
 
     val timingsJson =
       """
@@ -237,7 +237,7 @@ class PrayerCalculatorUnitTest {
           "timings": { "Fajr": "05:27" },
           "date": {
             "hijri": {
-              "day": "13",
+              "day": "14",
               "month": { "number": 6, "en": "Jumada al-Akhirah", "ar": "جمادى الآخرة" },
               "year": "1448",
               "designation": { "abbreviated": "AH" }
@@ -250,10 +250,113 @@ class PrayerCalculatorUnitTest {
       com.example.data.HijriDateHelper.parseAlAdhanResponse(
         dateKey = "2026-11-24",
         jsonBody = timingsJson,
-        locationKey = "pakistan|Asia/Karachi|SOUTH_ASIA|-1",
-        regionLabel = "South Asia Sighting (-1d)",
+        locationKey = "v3|pakistan|Asia/Karachi|SOUTH_ASIA|0",
+        regionLabel = "Pakistan / South Asia",
       )
-    assertEquals("13 Jumada al-Akhirah 1448 AH", parsedTimings?.formattedDate)
-    assertEquals("South Asia Sighting (-1d)", parsedTimings?.regionLabel)
+    assertEquals("14 Jumada al-Thani / Jamadi-us-Sani 1448 AH", parsedTimings?.formattedDate)
+    assertEquals("جمادى الآخرة / جمادی الثانی", parsedTimings?.arabicMonth)
+    assertEquals("Pakistan / South Asia", parsedTimings?.regionLabel)
+  }
+
+  @Test
+  fun `offline hijri date returns accurate umm al-qura month and day`() {
+    assertEquals("14 Jumada al-Thani / Jamadi-us-Sani 1448 AH", PrayerTimeCalculator.formatHijriDate(2026, 11, 24, 0))
+    assertEquals("13 Jumada al-Thani / Jamadi-us-Sani 1448 AH", PrayerTimeCalculator.formatHijriDate(2026, 11, 24, -1))
+    assertEquals("15 Jumada al-Thani / Jamadi-us-Sani 1448 AH", PrayerTimeCalculator.formatHijriDate(2026, 11, 25, 0))
+    assertEquals("جمادى الآخرة / جمادی الثانی", PrayerTimeCalculator.formatHijriArabicMonth(2026, 11, 24, 0))
+  }
+
+  @Test
+  fun `bikrami desi date matches standard punjabi solar calendar`() {
+    val nov24 = PrayerTimeCalculator.calculateBikramiDate(2026, 11, 24)
+    assertEquals("11 Maghar 2083 BK", nov24.formatted)
+    assertEquals("مگھر", nov24.monthUrdu)
+
+    val chet1 = PrayerTimeCalculator.calculateBikramiDate(2026, 3, 14)
+    assertEquals("1 Chet 2083 BK", chet1.formatted)
+
+    val jan5 = PrayerTimeCalculator.calculateBikramiDate(2026, 1, 5)
+    assertEquals("23 Poh 2082 BK", jan5.formatted)
+  }
+
+  @Test
+  fun `parses online daily hadith json and rotates deterministically`() {
+    val json =
+      """
+      {
+        "metadata": { "name": "Forty Hadith of an-Nawawi" },
+        "hadiths": [
+          {
+            "hadithnumber": 1,
+            "text": "Actions are (judged) by motives (niyyah), so each man will have what he intended."
+          }
+        ]
+      }
+      """.trimIndent()
+    val parsed = com.example.data.DailyHadithHelper.parseHadithJson("2026-11-24", json)
+    assertEquals(true, parsed?.isFromWeb)
+    assertEquals("Forty Hadith of an-Nawawi #1", parsed?.reference)
+    assertTrue(parsed?.text?.contains("motives") == true)
+
+    val day1 = com.example.data.DailyHadithHelper.fallbackHadithForDate("2026-11-24")
+    val day2 = com.example.data.DailyHadithHelper.fallbackHadithForDate("2026-11-25")
+    assertTrue(day1.text != day2.text || day1.reference != day2.reference)
+  }
+
+  @Test
+  fun `supports english arabic urdu and hindi hadiths`() {
+    val arJson =
+      """
+      {
+        "metadata": { "name": "Forty Hadith of an-Nawawi" },
+        "hadiths": [
+          {
+            "hadithnumber": 1,
+            "text": "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ"
+          }
+        ]
+      }
+      """.trimIndent()
+    val parsedAr =
+      com.example.data.DailyHadithHelper.parseHadithJson(
+        "2026-11-24",
+        arJson,
+        com.example.model.HadithLanguage.ARABIC,
+      )
+    assertEquals(com.example.model.HadithLanguage.ARABIC, parsedAr?.language)
+    assertEquals("الأربعون النووية #1", parsedAr?.reference)
+
+    val urJson =
+      """
+      {
+        "metadata": { "name": "Sahih al Bukhari" },
+        "hadiths": [
+          {
+            "hadithnumber": 1,
+            "text": "اعمال کا دارومدار نیتوں پر ہے"
+          }
+        ]
+      }
+      """.trimIndent()
+    val parsedUr =
+      com.example.data.DailyHadithHelper.parseHadithJson(
+        "2026-11-24",
+        urJson,
+        com.example.model.HadithLanguage.URDU,
+      )
+    assertEquals(com.example.model.HadithLanguage.URDU, parsedUr?.language)
+    assertEquals("صحیح البخاری #1", parsedUr?.reference)
+
+    val translateJson =
+      """[[["सभी कर्म नीयत पर निर्भर करते हैं।","Actions are judged by intentions.",null,null,1]],null,"en"]"""
+    val hindiText = com.example.data.DailyHadithHelper.parseGoogleTranslateHindi(translateJson)
+    assertEquals("सभी कर्म नीयत पर निर्भर करते हैं।", hindiText)
+
+    com.example.model.HadithLanguage.entries.forEach { lang ->
+      val fallback = com.example.data.DailyHadithHelper.fallbackHadithForDate("2026-11-24", lang)
+      assertEquals(lang, fallback.language)
+      assertTrue(fallback.text.isNotBlank())
+      assertTrue(fallback.reference.isNotBlank())
+    }
   }
 }

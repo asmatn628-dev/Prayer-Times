@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,17 +62,24 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
 import com.example.model.JamatConfig
 import com.example.model.PrayerType
+import com.example.ui.theme.ArabicFontFamily
 import com.example.ui.theme.LocalSanctuaryColors
 import com.example.ui.theme.TabularHeroCountdownStyle
 import com.example.ui.theme.TabularTimeStyle
+import com.example.ui.theme.UrduFontFamily
+import com.example.ui.theme.formatArabicUrduMonthAnnotated
 import com.example.ui.viewmodel.PrayerUiState
 import java.util.TimeZone
 
@@ -83,6 +91,7 @@ fun TodayScreen(
   onTogglePersistentPanel: (Boolean) -> Unit,
   onOpenMosqueJamatOverview: () -> Unit,
   onOpenHijriAdjust: () -> Unit,
+  onOpenShareCard: () -> Unit,
   onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
   onTogglePrayerAlert: (PrayerType) -> Unit,
@@ -169,6 +178,25 @@ fun TodayScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
           ) {
             IconButton(
+              onClick = onOpenShareCard,
+              modifier = Modifier.size(48.dp).testTag("today_share_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Share,
+                contentDescription = "Share prayer times card",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          ) {
+            IconButton(
               onClick = onRefreshGps,
               enabled = !uiState.isFetchingGps,
               modifier = Modifier.size(48.dp).testTag("refresh_gps_button"),
@@ -214,37 +242,54 @@ fun TodayScreen(
               modifier = Modifier.fillMaxWidth().padding(22.dp),
               verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-              // Hijri & Gregorian Header
-              Column {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier =
-                    Modifier.clip(RoundedCornerShape(8.dp))
-                      .clickable(onClick = onOpenHijriAdjust)
-                      .padding(vertical = 2.dp),
-                ) {
+              // Hijri, Arabic/Urdu, Gregorian & Bikrami (Desi) Header
+              Column(
+                modifier =
+                  Modifier.clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenHijriAdjust)
+                    .padding(vertical = 2.dp),
+              ) {
+                Text(
+                  text = uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" },
+                  style = MaterialTheme.typography.labelLarge,
+                  color = sanctuaryColors.goldAccent,
+                  modifier = Modifier.testTag("dashboard_hijri_date"),
+                )
+                if (uiState.todayHijriArabicMonth.isNotBlank()) {
+                  Spacer(modifier = Modifier.height(2.dp))
                   Text(
-                    text = uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = sanctuaryColors.goldAccent,
-                    modifier = Modifier.testTag("dashboard_hijri_date"),
+                    text = formatArabicUrduMonthAnnotated(uiState.todayHijriArabicMonth),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, lineHeight = 26.sp),
+                    color = sanctuaryColors.goldAccent.copy(alpha = 0.92f),
+                    modifier = Modifier.testTag("dashboard_hijri_arabic_urdu"),
                   )
-                  if (uiState.todayHijriArabicMonth.isNotBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                      text = "· ${uiState.todayHijriArabicMonth}",
-                      style = MaterialTheme.typography.labelMedium,
-                      color = sanctuaryColors.goldAccent.copy(alpha = 0.85f),
-                    )
-                  }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                   text = uiState.gregorianDateText,
                   style = MaterialTheme.typography.bodySmall,
                   color = Color.White.copy(alpha = 0.85f),
                   modifier = Modifier.testTag("dashboard_gregorian_date"),
                 )
+                if (uiState.todayBikramiDisplay.isNotBlank()) {
+                  Spacer(modifier = Modifier.height(2.dp))
+                  val bikramiAnnotated =
+                    buildAnnotatedString {
+                      append("Desi: ${uiState.todayBikramiDisplay}")
+                      if (uiState.todayBikramiUrduMonth.isNotBlank()) {
+                        append(" · ")
+                        withStyle(SpanStyle(fontFamily = UrduFontFamily, fontSize = 13.sp)) {
+                          append(uiState.todayBikramiUrduMonth)
+                        }
+                      }
+                    }
+                  Text(
+                    text = bikramiAnnotated,
+                    style = MaterialTheme.typography.labelMedium.copy(lineHeight = 24.sp),
+                    color = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.testTag("dashboard_bikrami_date"),
+                  )
+                }
               }
 
               // Active Jamat Window Highlight Banner (when prayer start has begun and Jamat is upcoming)
@@ -693,7 +738,7 @@ private fun PrayerRowCard(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
               text = prayer.arabicName,
-              style = MaterialTheme.typography.bodySmall,
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = ArabicFontFamily, fontSize = 14.sp),
               color = subColor,
             )
           }

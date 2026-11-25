@@ -1,16 +1,74 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.HadithLanguage
 
 val CormorantDisplayFamily = FontFamily(Font(R.font.cormorant_garamond, FontWeight.SemiBold))
 val PlusJakartaBodyFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
 val JetBrainsMonoFamily = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Medium))
+val ArabicFontFamily =
+  FontFamily(
+    Font(R.font.amiri, FontWeight.Normal),
+    Font(R.font.amiri, FontWeight.Medium),
+    Font(R.font.amiri_bold, FontWeight.SemiBold),
+    Font(R.font.amiri_bold, FontWeight.Bold),
+  )
+val UrduFontFamily =
+  FontFamily(
+    Font(R.font.noto_nastaliq_urdu, FontWeight.Normal),
+    Font(R.font.noto_nastaliq_urdu, FontWeight.Medium),
+    Font(R.font.noto_nastaliq_urdu_bold, FontWeight.SemiBold),
+    Font(R.font.noto_nastaliq_urdu_bold, FontWeight.Bold),
+  )
+
+fun fontFamilyForHadith(language: HadithLanguage): FontFamily? =
+  when (language) {
+    HadithLanguage.ARABIC -> ArabicFontFamily
+    HadithLanguage.URDU -> UrduFontFamily
+    HadithLanguage.ENGLISH,
+    HadithLanguage.HINDI -> null
+  }
+
+fun formatArabicUrduMonthAnnotated(arabicAndUrdu: String): AnnotatedString =
+  buildAnnotatedString {
+    val parts = arabicAndUrdu.split(" / ", limit = 2)
+    withStyle(SpanStyle(fontFamily = ArabicFontFamily)) {
+      append(parts[0])
+    }
+    if (parts.size > 1) {
+      append(" / ")
+      withStyle(SpanStyle(fontFamily = UrduFontFamily)) {
+        append(parts[1])
+      }
+    }
+  }
+
+fun formatHadithLanguageLabel(language: HadithLanguage): AnnotatedString =
+  buildAnnotatedString {
+    append(language.displayName)
+    if (language != HadithLanguage.ENGLISH) {
+      append(" (")
+      val family = fontFamilyForHadith(language)
+      if (family != null) {
+        withStyle(SpanStyle(fontFamily = family)) {
+          append(language.nativeLabel)
+        }
+      } else {
+        append(language.nativeLabel)
+      }
+      append(")")
+    }
+  }
 
 val TabularTimeStyle =
   TextStyle(

@@ -61,6 +61,7 @@ import com.example.ui.components.JamatEditorSheet
 import com.example.ui.components.LocationPickerSheet
 import com.example.ui.components.MosqueJamatOverviewSheet
 import com.example.ui.components.PrayerAlertEditorSheet
+import com.example.ui.components.SharePrayerCardSheet
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.QiblaScreen
 import com.example.ui.screens.SettingsScreen
@@ -126,6 +127,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
   var showLocationPicker by rememberSaveable { mutableStateOf(false) }
   var showMosqueJamatOverview by rememberSaveable { mutableStateOf(false) }
   var showHijriAdjustDialog by rememberSaveable { mutableStateOf(false) }
+  var showShareCardSheet by rememberSaveable { mutableStateOf(false) }
   var editingPrayerJamat by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var editingPrayerAlert by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var pendingEnablePersistentPanel by remember { mutableStateOf(false) }
@@ -275,6 +277,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onTogglePersistentPanel = ::handleTogglePersistentPanel,
                 onOpenMosqueJamatOverview = { showMosqueJamatOverview = true },
                 onOpenHijriAdjust = { showHijriAdjustDialog = true },
+                onOpenShareCard = { showShareCardSheet = true },
                 onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
                 onTogglePrayerAlert = { prayer ->
@@ -321,6 +324,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onHighLatMethodChange = viewModel::setHighLatitudeMethod,
                 onAutoHijriChange = viewModel::setAutoHijriByLocation,
                 onHijriDayOffsetChange = viewModel::setHijriDayOffset,
+                onHadithLanguageChange = viewModel::setHadithLanguage,
                 onPersistentPanelChange = ::handleTogglePersistentPanel,
                 onShowJamatChange = viewModel::setShowJamatTimings,
                 onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
@@ -394,6 +398,20 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
         onStopPreview = viewModel::stopSoundPreview,
         onSendTestNotification = { viewModel.sendTestNotification(prayerToEdit) },
         onDismiss = { editingPrayerAlert = null },
+      )
+    }
+
+    if (showShareCardSheet) {
+      SharePrayerCardSheet(
+        uiState = uiState,
+        onSelectHadithLanguage = viewModel::setHadithLanguage,
+        onRefreshHadith = { viewModel.refreshDailyHadithFromWeb(forceAlternate = true) },
+        onShareResult = { ok ->
+          if (!ok) {
+            viewModel.clearLocationMessage()
+          }
+        },
+        onDismiss = { showShareCardSheet = false },
       )
     }
   }

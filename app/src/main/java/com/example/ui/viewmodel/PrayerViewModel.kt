@@ -3,6 +3,8 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.DailyHadith
+import com.example.data.DailyHadithHelper
 import com.example.data.HijriDateHelper
 import com.example.data.HijriDateResult
 import com.example.data.LocationHelper
@@ -18,6 +20,7 @@ import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
 import com.example.model.DailyPrayerSchedule
 import com.example.model.DhikrPhrase
+import com.example.model.HadithLanguage
 import com.example.model.HighLatitudeMethod
 import com.example.model.JamatConfig
 import com.example.model.OfflineCity
@@ -68,6 +71,10 @@ data class PrayerUiState(
   val todayHijriDisplay: String = "",
   val todayHijriArabicMonth: String = "",
   val todayHijriRegionLabel: String = "",
+  val todayBikramiDisplay: String = "",
+  val todayBikramiUrduMonth: String = "",
+  val dailyHadith: DailyHadith = DailyHadithHelper.fallbackHadithForDate("2026-11-24"),
+  val isRefreshingHadith: Boolean = false,
   val isHijriFromWeb: Boolean = false,
   val qiblaBearingDeg: Double = 0.0,
   val distanceToMakkahKm: Double = 0.0,
@@ -97,6 +104,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   private val repository = PrayerPreferencesRepository(appContext)
   private val locationHelper = LocationHelper(appContext)
   private val hijriDateHelper = HijriDateHelper()
+  private val dailyHadithHelper = DailyHadithHelper()
   private val compassSensor = QiblaCompassSensor(appContext)
   private val audioPlayer = AdhanAudioPlayer(appContext)
 
@@ -105,6 +113,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   private val locationFeedback = MutableStateFlow<String?>(null)
   private val previewingSound = MutableStateFlow<AdhanSound?>(null)
   private val liveHijriResult = MutableStateFlow<HijriDateResult?>(null)
+  private val liveHadithResult = MutableStateFlow<DailyHadith?>(null)
+  private val hadithLoading = MutableStateFlow(false)
+  private var hadithAlternateStep = 0
 
   private val tickerFlow = flow {
     while (true) {
@@ -122,12 +133,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       .flatMapLatest { (lat, lon) -> compassSensor.observeCompass(lat, lon) }
 
   private val statusFlow =
-    combine(gpsLoading, locationFeedback, previewingSound, liveHijriResult) {
-        loading,
-        msg,
-        sound,
-        hijri ->
-      StatusBundle(loading, msg, sound, hijri)
+    combine(gpsLoading, locationFeedback, previewingSound, liveHijriResult, liveHadithResult, hadithLoading) {
+        values ->
+      StatusBundle(
+        isFetchingGps = values[0] as Boolean,
+        locationMessage = values[1] as String?,
+        previewingSound = values[2] as AdhanSound?,
+        liveHijri = values[3] as HijriDateResult?,
+        liveHadith = values[4] as DailyHadith?,
+        isRefreshingHadith = values[5] as Boolean,
+      )
     }
 
   private data class StatusBundle(
@@ -135,15 +150,26 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val locationMessage: String?,
     val previewingSound: AdhanSound?,
     val liveHijri: HijriDateResult?,
+    val liveHadith: DailyHadith?,
+    val isRefreshingHadith: Boolean,
   )
 
   private val persistenceBundleFlow =
-    combine(repository.settingsFlow, repository.tasbeehFlow, repository.cachedHijriFlow) {
-        settings,
-        tasbeeh,
-        cachedHijri ->
-      Triple(settings, tasbeeh, cachedHijri)
-    }
+    combine(
+        repository.settingsFlow,
+        repository.tasbeehFlow,
+        repository.cachedHijriFlow,
+        repository.cachedHadithFlow,
+      ) { settings, tasbeeh, cachedHijri, cachedHadith ->
+        PersistenceBundle(settings, tasbeeh, cachedHijri, cachedHadith)
+      }
+
+  private data class PersistenceBundle(
+    val settings: PrayerSettings,
+    val tasbeeh: TasbeehState,
+    val cachedHijri: HijriDateResult?,
+    val cachedHadith: DailyHadith?,
+  )
 
   val uiState: StateFlow<PrayerUiState> =
     combine(
@@ -152,7 +178,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         compassFlow,
         calendarSelection,
         statusFlow,
-      ) { (settings, tasbeeh, cachedHijri), nowMillis, compass, calMonth, status ->
+      ) { bundle, nowMillis, compass, calMonth, status ->
+        val settings = bundle.settings
+        val tasbeeh = bundle.tasbeeh
+        val cachedHijri = bundle.cachedHijri
+        val cachedHadith = bundle.cachedHadith
         val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
         val todayCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
         val year = todayCal.get(Calendar.YEAR)
@@ -230,6 +260,19 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             else -> null
           }
 
+        val offlineHijriArabicMonth =
+          PrayerTimeCalculator.formatHijriArabicMonth(year, month, day, hijriAdjustment)
+        val bikrami = PrayerTimeCalculator.calculateBikramiDate(year, month, day)
+
+        val activeHadith =
+          when {
+            status.liveHadith?.dateKey == todayDateKey &&
+              status.liveHadith.language == settings.hadithLanguage -> status.liveHadith
+            cachedHadith?.dateKey == todayDateKey &&
+              cachedHadith.language == settings.hadithLanguage -> cachedHadith
+            else -> DailyHadithHelper.fallbackHadithForDate(todayDateKey, settings.hadithLanguage)
+          }
+
         val monthSchedules =
           PrayerTimeCalculator.calculateMonth(
             year = calMonth.year,
@@ -274,8 +317,12 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           prayerWindowProgress = windowProgress,
           gregorianDateText = dateFmt.format(todayCal.time),
           todayHijriDisplay = activeHijri?.formattedDate ?: today.hijriDateText,
-          todayHijriArabicMonth = activeHijri?.arabicMonth ?: "",
+          todayHijriArabicMonth = activeHijri?.arabicMonth?.ifBlank { offlineHijriArabicMonth } ?: offlineHijriArabicMonth,
           todayHijriRegionLabel = activeHijri?.regionLabel?.ifBlank { defaultRegionLabel } ?: defaultRegionLabel,
+          todayBikramiDisplay = bikrami.formatted,
+          todayBikramiUrduMonth = bikrami.monthUrdu,
+          dailyHadith = activeHadith,
+          isRefreshingHadith = status.isRefreshingHadith,
           isHijriFromWeb = activeHijri?.isFromWeb ?: false,
           qiblaBearingDeg = qiblaBearing,
           distanceToMakkahKm = distanceKm,
@@ -323,10 +370,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             oldSettings.location.timeZoneId == newSettings.location.timeZoneId &&
             oldSettings.location.countryName == newSettings.location.countryName &&
             oldSettings.autoHijriByLocation == newSettings.autoHijriByLocation &&
-            oldSettings.hijriDayOffset == newSettings.hijriDayOffset
+            oldSettings.hijriDayOffset == newSettings.hijriDayOffset &&
+            oldSettings.hadithLanguage == newSettings.hadithLanguage
         }
-        .collect { (settings, _) ->
+        .collect { (settings, dateKey) ->
           refreshTodayHijriFromWeb(settings)
+          refreshDailyHadithFromWeb(
+            dateKey = dateKey,
+            language = settings.hadithLanguage,
+            forceAlternate = false,
+          )
         }
     }
   }
@@ -347,6 +400,53 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       liveHijriResult.value = result
       if (result.isFromWeb) {
         repository.saveCachedHijriDate(result)
+      }
+    }
+  }
+
+  fun setHadithLanguage(language: HadithLanguage) {
+    viewModelScope.launch {
+      repository.setHadithLanguage(language)
+      refreshDailyHadithFromWeb(language = language, forceAlternate = false)
+    }
+  }
+
+  fun refreshDailyHadithFromWeb(
+    dateKey: String? = null,
+    language: HadithLanguage? = null,
+    forceAlternate: Boolean = false,
+  ) {
+    viewModelScope.launch {
+      hadithLoading.value = true
+      try {
+        val settings = uiState.value.settings
+        val effectiveLanguage = language ?: settings.hadithLanguage
+        val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+        val cal = Calendar.getInstance(tz)
+        val effectiveDateKey =
+          dateKey
+            ?: String.format(
+              Locale.US,
+              "%04d-%02d-%02d",
+              cal.get(Calendar.YEAR),
+              cal.get(Calendar.MONTH) + 1,
+              cal.get(Calendar.DAY_OF_MONTH),
+            )
+        if (forceAlternate) {
+          hadithAlternateStep += 1
+        }
+        val fetched =
+          dailyHadithHelper.fetchDailyHadith(
+            dateKey = effectiveDateKey,
+            language = effectiveLanguage,
+            forceAlternateOffset = hadithAlternateStep,
+          )
+        liveHadithResult.value = fetched
+        if (fetched.isFromWeb) {
+          repository.saveCachedHadith(fetched)
+        }
+      } finally {
+        hadithLoading.value = false
       }
     }
   }

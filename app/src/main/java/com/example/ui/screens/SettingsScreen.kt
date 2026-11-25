@@ -53,13 +53,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
+import com.example.model.HadithLanguage
 import com.example.model.HighLatitudeMethod
 import com.example.model.PrayerType
 import com.example.model.ThemeMode
+import com.example.ui.theme.formatHadithLanguageLabel
 import com.example.ui.viewmodel.PrayerUiState
 import com.example.widget.PrayerWidgetProvider
 
@@ -76,6 +79,7 @@ fun SettingsScreen(
   onHighLatMethodChange: (HighLatitudeMethod) -> Unit,
   onAutoHijriChange: (Boolean) -> Unit,
   onHijriDayOffsetChange: (Int) -> Unit,
+  onHadithLanguageChange: (HadithLanguage) -> Unit,
   onPersistentPanelChange: (Boolean) -> Unit,
   onShowJamatChange: (Boolean) -> Unit,
   onEditPrayerJamat: (PrayerType) -> Unit,
@@ -89,6 +93,7 @@ fun SettingsScreen(
   var showAsrDialog by remember { mutableStateOf(false) }
   var showHighLatDialog by remember { mutableStateOf(false) }
   var showHijriDialog by remember { mutableStateOf(false) }
+  var showHadithLangDialog by remember { mutableStateOf(false) }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -291,6 +296,18 @@ fun SettingsScreen(
                 },
               onClick = { showHijriDialog = true },
               testTag = "settings_hijri_offset_row",
+            )
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            SettingsNavRow(
+              icon = Icons.Outlined.Tune,
+              title = "Daily Hadith Language",
+              subtitle = "${settings.hadithLanguage.displayName} (${settings.hadithLanguage.nativeLabel})",
+              subtitleAnnotated = formatHadithLanguageLabel(settings.hadithLanguage),
+              onClick = { showHadithLangDialog = true },
+              testTag = "settings_hadith_language_row",
             )
           }
         }
@@ -578,6 +595,19 @@ fun SettingsScreen(
       onDismiss = { showHijriDialog = false },
     )
   }
+
+  if (showHadithLangDialog) {
+    OptionPickerAnnotatedDialog(
+      title = "Daily Hadith Language",
+      options = HadithLanguage.entries.map { it to formatHadithLanguageLabel(it) },
+      selected = settings.hadithLanguage,
+      onSelect = { lang ->
+        onHadithLanguageChange(lang)
+        showHadithLangDialog = false
+      },
+      onDismiss = { showHadithLangDialog = false },
+    )
+  }
 }
 
 @Composable
@@ -596,6 +626,7 @@ private fun SettingsNavRow(
   subtitle: String,
   onClick: () -> Unit,
   testTag: String,
+  subtitleAnnotated: AnnotatedString? = null,
 ) {
   Row(
     modifier =
@@ -618,11 +649,19 @@ private fun SettingsNavRow(
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurface,
       )
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      if (subtitleAnnotated != null) {
+        Text(
+          text = subtitleAnnotated,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     }
     Icon(
       imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -636,6 +675,23 @@ private fun SettingsNavRow(
 private fun <T> OptionPickerDialog(
   title: String,
   options: List<Pair<T, String>>,
+  selected: T,
+  onSelect: (T) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  OptionPickerAnnotatedDialog(
+    title = title,
+    options = options.map { (value, label) -> value to AnnotatedString(label) },
+    selected = selected,
+    onSelect = onSelect,
+    onDismiss = onDismiss,
+  )
+}
+
+@Composable
+private fun <T> OptionPickerAnnotatedDialog(
+  title: String,
+  options: List<Pair<T, AnnotatedString>>,
   selected: T,
   onSelect: (T) -> Unit,
   onDismiss: () -> Unit,

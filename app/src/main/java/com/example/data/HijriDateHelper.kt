@@ -70,7 +70,7 @@ class HijriDateHelper {
       val webResult =
         try {
           val queryUrl =
-            "https://api.aladhan.com/v1/timings/$apiDate?latitude=${location.latitude}&longitude=${location.longitude}&calendarMethod=${effectiveAuthority.apiParam}"
+            "https://api.aladhan.com/v1/gToH/$apiDate?calendarMethod=${effectiveAuthority.apiParam}"
           val url = URL(queryUrl)
           val conn =
             (url.openConnection() as HttpURLConnection).apply {
@@ -103,7 +103,7 @@ class HijriDateHelper {
           dateKey = dateKey,
           locationKey = locKey,
           formattedDate = PrayerTimeCalculator.formatHijriDate(year, month, day, effectiveAdjustment),
-          arabicMonth = "",
+          arabicMonth = PrayerTimeCalculator.formatHijriArabicMonth(year, month, day, effectiveAdjustment),
           regionLabel = regionLabel,
           isFromWeb = false,
         )
@@ -117,7 +117,7 @@ class HijriDateHelper {
     ): String =
       String.format(
         Locale.US,
-        "%s|%s|%s|%d",
+        "v3|%s|%s|%s|%d",
         location.countryName.lowercase(Locale.US),
         location.timeZoneId,
         authority.name,
@@ -143,8 +143,11 @@ class HijriDateHelper {
         val rawDay = hijri["day"]?.toString() ?: return null
         val hDay = rawDay.toIntOrNull()?.toString() ?: rawDay
         val monthObj = hijri["month"] as? Map<*, *> ?: return null
-        val monthEn = monthObj["en"]?.toString() ?: return null
-        val monthAr = monthObj["ar"]?.toString() ?: ""
+        val monthNumber = (monthObj["number"] as? Number)?.toInt() ?: 0
+        val rawMonthEn = monthObj["en"]?.toString() ?: return null
+        val rawMonthAr = monthObj["ar"]?.toString() ?: ""
+        val monthEn = PrayerTimeCalculator.hijriMonthDisplayByNumber(monthNumber, rawMonthEn)
+        val monthAr = PrayerTimeCalculator.hijriArabicUrduByNumber(monthNumber, rawMonthAr)
         val hYear = hijri["year"]?.toString() ?: return null
         val designation = hijri["designation"] as? Map<*, *>
         val abbr = designation?.get("abbreviated")?.toString() ?: "AH"
@@ -164,7 +167,7 @@ class HijriDateHelper {
   }
 }
 
-private class MiniJsonParser(private val src: String) {
+internal class MiniJsonParser(private val src: String) {
   private var pos = 0
 
   fun parseValue(): Any? {

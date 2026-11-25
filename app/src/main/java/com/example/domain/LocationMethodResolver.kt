@@ -14,7 +14,7 @@ enum class HijriCalendarAuthority(
   UAQ("UAQ", "Umm al-Qura", 0),
   HJCOSA("HJCoSA", "Global Crescent (HJCoSA)", 0),
   DIYANET("DIYANET", "Diyanet", 0),
-  SOUTH_ASIA("UAQ", "South Asia Sighting", -1),
+  SOUTH_ASIA("UAQ", "Pakistan / South Asia", 0),
 }
 
 data class ResolvedCalculationProfile(
@@ -61,7 +61,7 @@ object LocationMethodResolver {
         asrMethod = AsrJuristicMethod.HANAFI,
         highLatitudeMethod = highLat,
         hijriAuthority = HijriCalendarAuthority.SOUTH_ASIA,
-        hijriDayAdjustment = -1,
+        hijriDayAdjustment = 0,
         inferredTimeZoneId = if (isPakistanBox) "Asia/Karachi" else null,
       )
     }

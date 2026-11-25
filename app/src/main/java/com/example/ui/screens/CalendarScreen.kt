@@ -41,14 +41,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.DailyPrayerSchedule
 import com.example.model.PrayerType
+import com.example.ui.theme.ArabicFontFamily
 import com.example.ui.theme.TabularTimeStyle
+import com.example.ui.theme.UrduFontFamily
 import com.example.ui.viewmodel.PrayerUiState
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -429,6 +434,11 @@ private fun SelectedDayScheduleCard(
       SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(cal.time)
     }
 
+  val bikramiDate =
+    remember(schedule.year, schedule.month, schedule.day) {
+      PrayerTimeCalculator.calculateBikramiDate(schedule.year, schedule.month, schedule.day)
+    }
+
   Surface(
     shape = RoundedCornerShape(22.dp),
     color = MaterialTheme.colorScheme.surface,
@@ -446,6 +456,18 @@ private fun SelectedDayScheduleCard(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
       )
+      val desiAnnotated =
+        buildAnnotatedString {
+          append("Desi: ${bikramiDate.formatted} · ")
+          withStyle(SpanStyle(fontFamily = UrduFontFamily, fontSize = 13.sp)) {
+            append(bikramiDate.monthUrdu)
+          }
+        }
+      Text(
+        text = desiAnnotated,
+        style = MaterialTheme.typography.labelMedium.copy(lineHeight = 24.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
       Spacer(modifier = Modifier.height(12.dp))
       PrayerType.entries.forEachIndexed { idx, prayer ->
         Row(
@@ -453,8 +475,15 @@ private fun SelectedDayScheduleCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          val prayerTitle =
+            buildAnnotatedString {
+              append("${prayer.displayName} · ")
+              withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 15.sp)) {
+                append(prayer.arabicName)
+              }
+            }
           Text(
-            text = "${prayer.displayName} · ${prayer.arabicName}",
+            text = prayerTitle,
             style = MaterialTheme.typography.bodyMedium,
             color =
               if (prayer.isObligatory) MaterialTheme.colorScheme.onSurface

@@ -1,0 +1,702 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.domain.PrayerTimeCalculator
+import com.example.model.HadithLanguage
+import com.example.model.PrayerType
+import com.example.ui.theme.ArabicFontFamily
+import com.example.ui.theme.LocalSanctuaryColors
+import com.example.ui.theme.PlayBadgeBg
+import com.example.ui.theme.PlayBlue
+import com.example.ui.theme.PlayGreen
+import com.example.ui.theme.PlayRed
+import com.example.ui.theme.PlayYellow
+import com.example.ui.theme.ShareDesiTint
+import com.example.ui.theme.TabularTimeStyle
+import com.example.ui.theme.UrduFontFamily
+import com.example.ui.theme.fontFamilyForHadith
+import com.example.ui.theme.formatArabicUrduMonthAnnotated
+import com.example.ui.theme.formatHadithLanguageLabel
+import com.example.ui.viewmodel.PrayerUiState
+import com.example.util.PrayerCardRenderer
+import com.example.util.ShareBackgroundOption
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SharePrayerCardSheet(
+  uiState: PrayerUiState,
+  onSelectHadithLanguage: (HadithLanguage) -> Unit,
+  onRefreshHadith: () -> Unit,
+  onShareResult: (Boolean) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val context = LocalContext.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var selectedBg by rememberSaveable { mutableStateOf(ShareBackgroundOption.GOLDEN_ARCH) }
+  var includeJamat by rememberSaveable { mutableStateOf(uiState.settings.showJamatTimings) }
+  var includeBikrami by rememberSaveable { mutableStateOf(true) }
+  var includeHadith by rememberSaveable { mutableStateOf(true) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Share Prayer Card",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text = "Customize background & details before sharing",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (includeHadith) {
+          IconButton(
+            onClick = onRefreshHadith,
+            enabled = !uiState.isRefreshingHadith,
+            modifier = Modifier.size(48.dp).testTag("share_refresh_hadith_button"),
+          ) {
+            if (uiState.isRefreshingHadith) {
+              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+              Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = "Refresh daily Hadith",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+        }
+      }
+
+      // Live WYSIWYG Preview Card
+      ShareCardLivePreview(
+        uiState = uiState,
+        background = selectedBg,
+        includeJamat = includeJamat,
+        includeBikrami = includeBikrami,
+        includeHadith = includeHadith,
+      )
+
+      // Background Image Selector
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Select Background",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+          items(ShareBackgroundOption.entries) { option ->
+            val isSelected = option == selectedBg
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier =
+                Modifier.width(78.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable { selectedBg = option }
+                  .testTag("share_bg_${option.name.lowercase()}"),
+            ) {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                border =
+                  BorderStroke(
+                    width = if (isSelected) 2.5.dp else 1.dp,
+                    color =
+                      if (isSelected) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.outlineVariant,
+                  ),
+                modifier = Modifier.size(width = 78.dp, height = 96.dp),
+              ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                  Image(
+                    painter = painterResource(id = option.drawableRes),
+                    contentDescription = option.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                  if (isSelected) {
+                    Box(
+                      modifier =
+                        Modifier.align(Alignment.TopEnd)
+                          .padding(5.dp)
+                          .size(20.dp)
+                          .clip(RoundedCornerShape(50))
+                          .background(MaterialTheme.colorScheme.primary),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected background",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(13.dp),
+                      )
+                    }
+                  }
+                }
+              }
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text = option.title,
+                style = MaterialTheme.typography.labelSmall,
+                color =
+                  if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+
+      // Inclusion Options
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        FilterChip(
+          selected = includeJamat,
+          onClick = { includeJamat = !includeJamat },
+          label = { Text("Mosque Jamat") },
+          modifier = Modifier.testTag("share_toggle_jamat"),
+        )
+        FilterChip(
+          selected = includeBikrami,
+          onClick = { includeBikrami = !includeBikrami },
+          label = { Text("Desi (Bikrami)") },
+          modifier = Modifier.testTag("share_toggle_bikrami"),
+        )
+        FilterChip(
+          selected = includeHadith,
+          onClick = { includeHadith = !includeHadith },
+          label = { Text("Daily Hadith") },
+          modifier = Modifier.testTag("share_toggle_hadith"),
+        )
+      }
+
+      if (includeHadith) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Hadith Language",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            HadithLanguage.entries.forEach { lang ->
+              FilterChip(
+                selected = uiState.settings.hadithLanguage == lang,
+                onClick = { onSelectHadithLanguage(lang) },
+                label = { Text(formatHadithLanguageLabel(lang)) },
+                modifier = Modifier.testTag("share_hadith_lang_${lang.code}"),
+              )
+            }
+          }
+        }
+      }
+
+      Button(
+        onClick = {
+          val ok =
+            PrayerCardRenderer.sharePrayerCard(
+              context = context,
+              uiState = uiState,
+              background = selectedBg,
+              includeJamat = includeJamat,
+              includeBikrami = includeBikrami,
+              includeHadith = includeHadith,
+            )
+          onShareResult(ok)
+          if (ok) onDismiss()
+        },
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("share_card_confirm_button"),
+      ) {
+        Icon(imageVector = Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Share Prayer Times Image", style = MaterialTheme.typography.titleSmall)
+      }
+    }
+  }
+}
+
+@Composable
+private fun ShareCardLivePreview(
+  uiState: PrayerUiState,
+  background: ShareBackgroundOption,
+  includeJamat: Boolean,
+  includeBikrami: Boolean,
+  includeHadith: Boolean,
+) {
+  val sanctuaryColors = LocalSanctuaryColors.current
+  val schedule = uiState.todaySchedule
+  val settings = uiState.settings
+  val next = uiState.nextPrayer
+  val gold = sanctuaryColors.goldAccent
+
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    border = BorderStroke(1.dp, gold.copy(alpha = 0.45f)),
+    modifier = Modifier.fillMaxWidth().testTag("share_card_preview"),
+  ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+      Image(
+        painter = painterResource(id = background.drawableRes),
+        contentDescription = background.title,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.matchParentSize(),
+      )
+      Box(
+        modifier =
+          Modifier.matchParentSize()
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(sanctuaryColors.heroScrimStart, sanctuaryColors.heroScrimEnd)
+              )
+            )
+      )
+
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        // City pill & method
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = Color.Black.copy(alpha = 0.25f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+          ) {
+            Text(
+              text = settings.location.displayLabel,
+              style = MaterialTheme.typography.labelMedium,
+              color = Color.White,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+          Text(
+            text = settings.calculationMethod.shortName.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.72f),
+          )
+        }
+
+        // Hijri, Gregorian, and Bikrami (Desi) Dates
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          val hijriLine =
+            buildAnnotatedString {
+              append(uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" })
+              if (uiState.todayHijriArabicMonth.isNotBlank()) {
+                append(" · ")
+                append(formatArabicUrduMonthAnnotated(uiState.todayHijriArabicMonth))
+              }
+            }
+          Text(
+            text = hijriLine,
+            style = MaterialTheme.typography.titleMedium.copy(lineHeight = 26.sp),
+            fontWeight = FontWeight.Bold,
+            color = gold,
+          )
+          Text(
+            text = uiState.gregorianDateText,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.88f),
+          )
+          if (includeBikrami && uiState.todayBikramiDisplay.isNotBlank()) {
+            val desiAnnotated =
+              buildAnnotatedString {
+                append("Desi: ${uiState.todayBikramiDisplay}")
+                if (uiState.todayBikramiUrduMonth.isNotBlank()) {
+                  append(" · ")
+                  withStyle(SpanStyle(fontFamily = UrduFontFamily, fontSize = 13.sp)) {
+                    append(uiState.todayBikramiUrduMonth)
+                  }
+                }
+              }
+            Text(
+              text = desiAnnotated,
+              style = MaterialTheme.typography.labelMedium.copy(lineHeight = 24.sp),
+              color = ShareDesiTint,
+            )
+          }
+        }
+
+        // Compact Prayer Schedule Card
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = Color.Black.copy(alpha = 0.36f),
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            if (includeJamat) {
+              Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                Text(
+                  text = "PRAYER",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  color = Color.White.copy(alpha = 0.65f),
+                  modifier = Modifier.weight(1.3f),
+                )
+                Text(
+                  text = "BEGINS",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  color = Color.White.copy(alpha = 0.65f),
+                  textAlign = TextAlign.End,
+                  modifier = Modifier.weight(1f),
+                )
+                Text(
+                  text = "JAMAT",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  color = gold,
+                  textAlign = TextAlign.End,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+
+            PrayerType.entries.forEachIndexed { idx, prayer ->
+              val isNext = next != null && !next.isTomorrow && next.prayerType == prayer
+              val timeStr =
+                schedule?.let {
+                  PrayerTimeCalculator.formatMinutes(it.minutesFor(prayer), settings.use24HourFormat)
+                } ?: "--:--"
+              val jamatStr =
+                if (includeJamat && prayer.isObligatory && schedule != null) {
+                  PrayerTimeCalculator.formatMinutes(
+                    PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, settings.jamatFor(prayer)),
+                    settings.use24HourFormat,
+                  )
+                } else {
+                  "—"
+                }
+
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                val prayerLabel =
+                  buildAnnotatedString {
+                    append(prayer.displayName)
+                    append(" ")
+                    withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 13.sp)) {
+                      append(prayer.arabicName)
+                    }
+                  }
+                Text(
+                  text = prayerLabel,
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                  color = if (isNext) gold else Color.White,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1.3f),
+                )
+                Text(
+                  text = timeStr,
+                  style = TabularTimeStyle.copy(fontSize = 12.sp),
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (isNext) gold else Color.White,
+                  textAlign = TextAlign.End,
+                  modifier = Modifier.weight(1f),
+                )
+                if (includeJamat) {
+                  Text(
+                    text = jamatStr,
+                    style = TabularTimeStyle.copy(fontSize = 12.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = gold,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+              }
+              if (idx < PrayerType.entries.lastIndex) {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+              }
+            }
+          }
+        }
+
+        // Daily Hadith Box
+        if (includeHadith) {
+          val hadith = uiState.dailyHadith
+          val isRtl = hadith.language.isRtl
+          val hadithFont = fontFamilyForHadith(hadith.language)
+          val hadithLineHeight =
+            when (hadith.language) {
+              HadithLanguage.URDU -> 25.sp
+              HadithLanguage.ARABIC -> 22.sp
+              else -> 17.sp
+            }
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color.Black.copy(alpha = 0.34f),
+            border = BorderStroke(1.dp, gold.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(10.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text(
+                text = hadith.language.sectionTitle,
+                style =
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
+                    fontSize = if (isRtl) 12.sp else 10.sp,
+                    lineHeight = if (hadith.language == HadithLanguage.URDU) 22.sp else 16.sp,
+                  ),
+                fontWeight = FontWeight.Bold,
+                color = gold,
+                textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Text(
+                text = if (isRtl) hadith.text else "“${hadith.text}”",
+                style =
+                  MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = hadithFont ?: MaterialTheme.typography.bodySmall.fontFamily,
+                    fontSize = if (isRtl) 14.sp else 12.sp,
+                    lineHeight = hadithLineHeight,
+                    fontStyle =
+                      if (isRtl || hadith.language == HadithLanguage.HINDI) FontStyle.Normal
+                      else FontStyle.Italic,
+                  ),
+                color = Color.White.copy(alpha = 0.92f),
+                textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Text(
+                text = "— ${hadith.reference}",
+                style =
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
+                    fontSize = if (isRtl) 11.sp else 10.sp,
+                    lineHeight = if (hadith.language == HadithLanguage.URDU) 20.sp else 15.sp,
+                  ),
+                color = Color.White.copy(alpha = 0.72f),
+                textAlign = if (isRtl) TextAlign.Start else TextAlign.End,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+          }
+        }
+
+        // Footer: App Logo + App Name + Google Play Store Icon Badge
+        HorizontalDivider(color = Color.White.copy(alpha = 0.2f))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, gold.copy(alpha = 0.65f)),
+              modifier = Modifier.size(36.dp),
+            ) {
+              Image(
+                painter = painterResource(id = R.drawable.prayer_app_icon_fg_1795572859891),
+                contentDescription = stringResource(id = R.string.app_name),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+              Text(
+                text = stringResource(id = R.string.app_name),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+              )
+              Text(
+                text = "Salah · Qibla · Hijri & Desi",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Color.White.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          // Play Store Badge Preview
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = PlayBadgeBg,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              PlayStoreVectorTriangle(modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Column {
+                Text(
+                  text = "GET IT ON",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp),
+                  color = Color.White.copy(alpha = 0.8f),
+                )
+                Text(
+                  text = "Google Play",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  fontWeight = FontWeight.Bold,
+                  color = Color.White,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PlayStoreVectorTriangle(modifier: Modifier = Modifier) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val midY = h / 2f
+
+    drawPath(
+      path =
+        Path().apply {
+          moveTo(0f, h * 0.05f)
+          lineTo(0f, h * 0.95f)
+          lineTo(w * 0.56f, midY)
+          close()
+        },
+      color = PlayBlue,
+    )
+    drawPath(
+      path =
+        Path().apply {
+          moveTo(0f, h * 0.05f)
+          lineTo(w * 0.72f, midY - h * 0.16f)
+          lineTo(w * 0.56f, midY)
+          close()
+        },
+      color = PlayGreen,
+    )
+    drawPath(
+      path =
+        Path().apply {
+          moveTo(0f, h * 0.95f)
+          lineTo(w * 0.56f, midY)
+          lineTo(w * 0.72f, midY + h * 0.16f)
+          close()
+        },
+      color = PlayRed,
+    )
+    drawPath(
+      path =
+        Path().apply {
+          moveTo(w * 0.56f, midY)
+          lineTo(w * 0.72f, midY - h * 0.16f)
+          lineTo(w, midY)
+          lineTo(w * 0.72f, midY + h * 0.16f)
+          close()
+        },
+      color = PlayYellow,
+    )
+  }
+}

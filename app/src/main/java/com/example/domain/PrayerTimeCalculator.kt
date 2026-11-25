@@ -28,6 +28,16 @@ data class JamatInfo(
   val isTomorrow: Boolean,
 )
 
+data class BikramiDateInfo(
+  val day: Int,
+  val monthName: String,
+  val monthUrdu: String,
+  val year: Int,
+) {
+  val formatted: String
+    get() = "$day $monthName $year BK"
+}
+
 object PrayerTimeCalculator {
   private const val KAABA_LAT = 21.422487
   private const val KAABA_LON = 39.826206
@@ -36,16 +46,56 @@ object PrayerTimeCalculator {
     arrayOf(
       "Muharram",
       "Safar",
-      "Rabi al-Awwal",
-      "Rabi al-Thani",
-      "Jumada al-Awwal",
-      "Jumada al-Thani",
+      "Rabi al-Awwal / Rabi-ul-Awwal",
+      "Rabi al-Thani / Rabi-us-Sani",
+      "Jumada al-Awwal / Jamadi-ul-Awwal",
+      "Jumada al-Thani / Jamadi-us-Sani",
       "Rajab",
       "Sha'ban",
       "Ramadan",
       "Shawwal",
       "Dhu al-Qi'dah",
       "Dhu al-Hijjah",
+    )
+
+  private val HIJRI_MONTHS_AR =
+    arrayOf(
+      "محرم",
+      "صفر",
+      "ربيع الأول / ربیع الاول",
+      "ربيع الآخر / ربیع الثانی",
+      "جمادى الأولى / جمادی الاول",
+      "جمادى الآخرة / جمادی الثانی",
+      "رجب",
+      "شعبان",
+      "رمضان",
+      "شوال",
+      "ذو القعدة / ذیقعد",
+      "ذو الحجة / ذوالحجہ",
+    )
+
+  private data class BikramiMonthDef(
+    val name: String,
+    val urdu: String,
+    val gregStartMonth: Int,
+    val gregStartDay: Int,
+  )
+
+  // Standard Pakistani / Punjabi Desi (Bikrami / Nanakshahi solar) month boundaries
+  private val BIKRAMI_MONTHS =
+    listOf(
+      BikramiMonthDef("Chet", "چیت", 3, 14),
+      BikramiMonthDef("Vaisakh", "ویساکھ", 4, 14),
+      BikramiMonthDef("Jeth", "جیٹھ", 5, 15),
+      BikramiMonthDef("Harh", "ہاڑھ", 6, 15),
+      BikramiMonthDef("Sawan", "ساون", 7, 16),
+      BikramiMonthDef("Bhadon", "بھادوں", 8, 16),
+      BikramiMonthDef("Assu", "اسو", 9, 15),
+      BikramiMonthDef("Katak", "کتک", 10, 15),
+      BikramiMonthDef("Maghar", "مگھر", 11, 14),
+      BikramiMonthDef("Poh", "پوہ", 12, 14),
+      BikramiMonthDef("Magh", "ماگھ", 1, 13),
+      BikramiMonthDef("Phaggan", "پھاگن", 2, 12),
     )
 
   fun calculateDay(
@@ -376,50 +426,102 @@ object PrayerTimeCalculator {
     return 2.0 * r * asin(min(1.0, sqrt(a)))
   }
 
-  fun formatHijriDate(year: Int, month: Int, day: Int, adjustmentDays: Int = 0): String {
-    return try {
-      val gregCal = Calendar.getInstance().apply {
-        set(Calendar.YEAR, year)
-        set(Calendar.MONTH, month - 1)
-        set(Calendar.DAY_OF_MONTH, day)
-        set(Calendar.HOUR_OF_DAY, 12)
-        if (adjustmentDays != 0) {
-          add(Calendar.DAY_OF_MONTH, adjustmentDays)
-        }
+  private data class HijriYmd(val year: Int, val monthOneBased: Int, val day: Int)
+
+  private fun toUmmAlQuraHijri(year: Int, month: Int, day: Int, adjustmentDays: Int): HijriYmd? {
+    val adjCal = Calendar.getInstance().apply {
+      set(Calendar.YEAR, year)
+      set(Calendar.MONTH, month - 1)
+      set(Calendar.DAY_OF_MONTH, day)
+      set(Calendar.HOUR_OF_DAY, 12)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+      if (adjustmentDays != 0) {
+        add(Calendar.DAY_OF_MONTH, adjustmentDays)
       }
-      val islamic =
-        IslamicCalendar().apply {
-          calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
-          timeInMillis = gregCal.timeInMillis
-        }
-      val hDay = islamic.get(IslamicCalendar.DAY_OF_MONTH)
-      val hMonthIdx = islamic.get(IslamicCalendar.MONTH).coerceIn(0, 11)
-      val hYear = islamic.get(IslamicCalendar.YEAR)
-      "$hDay ${HIJRI_MONTHS[hMonthIdx]} $hYear AH"
+    }
+    val y = adjCal.get(Calendar.YEAR)
+    val m = adjCal.get(Calendar.MONTH) + 1
+    val d = adjCal.get(Calendar.DAY_OF_MONTH)
+
+    // Primary: java.time.chrono.HijrahChronology (official Umm al-Qura calendar on Android API 26+ & JVM)
+    try {
+      val localDate = java.time.LocalDate.of(y, m, d)
+      val hijrah = java.time.chrono.HijrahChronology.INSTANCE.date(localDate)
+      val hYear = hijrah.get(java.time.temporal.ChronoField.YEAR)
+      val hMonth = hijrah.get(java.time.temporal.ChronoField.MONTH_OF_YEAR)
+      val hDay = hijrah.get(java.time.temporal.ChronoField.DAY_OF_MONTH)
+      return HijriYmd(hYear, hMonth, hDay)
     } catch (_: Throwable) {
-      ""
+      // Fall through to ICU IslamicCalendar on API 24-25
+    }
+
+    return try {
+      val islamic =
+        IslamicCalendar(android.icu.util.ULocale("en@calendar=islamic-umalqura")).apply {
+          timeInMillis = adjCal.timeInMillis
+        }
+      HijriYmd(
+        year = islamic.get(IslamicCalendar.YEAR),
+        monthOneBased = islamic.get(IslamicCalendar.MONTH) + 1,
+        day = islamic.get(IslamicCalendar.DAY_OF_MONTH),
+      )
+    } catch (_: Throwable) {
+      null
     }
   }
 
+  fun formatHijriDate(year: Int, month: Int, day: Int, adjustmentDays: Int = 0): String {
+    val h = toUmmAlQuraHijri(year, month, day, adjustmentDays) ?: return ""
+    val hMonthIdx = (h.monthOneBased - 1).coerceIn(0, 11)
+    return "${h.day} ${HIJRI_MONTHS[hMonthIdx]} ${h.year} AH"
+  }
+
+  fun formatHijriArabicMonth(year: Int, month: Int, day: Int, adjustmentDays: Int = 0): String {
+    val h = toUmmAlQuraHijri(year, month, day, adjustmentDays) ?: return ""
+    val hMonthIdx = (h.monthOneBased - 1).coerceIn(0, 11)
+    return HIJRI_MONTHS_AR[hMonthIdx]
+  }
+
+  fun hijriMonthDisplayByNumber(monthOneBased: Int, fallbackEn: String = ""): String {
+    return if (monthOneBased in 1..12) HIJRI_MONTHS[monthOneBased - 1] else fallbackEn
+  }
+
+  fun hijriArabicUrduByNumber(monthOneBased: Int, fallbackAr: String = ""): String {
+    return if (monthOneBased in 1..12) HIJRI_MONTHS_AR[monthOneBased - 1] else fallbackAr
+  }
+
   fun formatHijriDayOnly(year: Int, month: Int, day: Int, adjustmentDays: Int = 0): String {
-    return try {
-      val gregCal = Calendar.getInstance().apply {
-        set(Calendar.YEAR, year)
-        set(Calendar.MONTH, month - 1)
-        set(Calendar.DAY_OF_MONTH, day)
-        set(Calendar.HOUR_OF_DAY, 12)
-        if (adjustmentDays != 0) {
-          add(Calendar.DAY_OF_MONTH, adjustmentDays)
-        }
-      }
-      val islamic =
-        IslamicCalendar().apply {
-          calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
-          timeInMillis = gregCal.timeInMillis
-        }
-      islamic.get(IslamicCalendar.DAY_OF_MONTH).toString()
-    } catch (_: Throwable) {
-      ""
+    return toUmmAlQuraHijri(year, month, day, adjustmentDays)?.day?.toString() ?: ""
+  }
+
+  fun calculateBikramiDate(year: Int, month: Int, day: Int): BikramiDateInfo {
+    val idx = BIKRAMI_MONTHS.indexOfFirst { it.gregStartMonth == month }.coerceAtLeast(0)
+    val currentMonthDef = BIKRAMI_MONTHS[idx]
+    val bikramiYear = if (month > 3 || (month == 3 && day >= 14)) year + 57 else year + 56
+
+    return if (day >= currentMonthDef.gregStartDay) {
+      BikramiDateInfo(
+        day = day - currentMonthDef.gregStartDay + 1,
+        monthName = currentMonthDef.name,
+        monthUrdu = currentMonthDef.urdu,
+        year = bikramiYear,
+      )
+    } else {
+      val prevIdx = (idx - 1 + BIKRAMI_MONTHS.size) % BIKRAMI_MONTHS.size
+      val prevDef = BIKRAMI_MONTHS[prevIdx]
+      val prevGregYear = if (prevDef.gregStartMonth > month) year - 1 else year
+      val diffDays =
+        (julianDate(year, month, day) -
+          julianDate(prevGregYear, prevDef.gregStartMonth, prevDef.gregStartDay))
+          .roundToInt()
+      BikramiDateInfo(
+        day = diffDays + 1,
+        monthName = prevDef.name,
+        monthUrdu = prevDef.urdu,
+        year = bikramiYear,
+      )
     }
   }
 
