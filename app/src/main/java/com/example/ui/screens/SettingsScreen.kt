@@ -84,6 +84,7 @@ fun SettingsScreen(
   onShowJamatChange: (Boolean) -> Unit,
   onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
+  onEditJumuahJamat: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -384,13 +385,37 @@ fun SettingsScreen(
                 onClick = { onEditPrayerJamat(prayer) },
                 testTag = "settings_jamat_${prayer.name.lowercase()}",
               )
-              if (idx < PrayerType.obligatoryPrayers.lastIndex) {
-                HorizontalDivider(
-                  modifier = Modifier.padding(horizontal = 16.dp),
-                  color = MaterialTheme.colorScheme.outlineVariant,
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+              )
+            }
+
+            // Jumu'ah (Friday) Jamat Timing Row
+            val jumuah = settings.jumuahJamatConfig
+            val jumuahFormatted =
+              uiState.todaySchedule?.let { schedule ->
+                PrayerTimeCalculator.formatMinutes(
+                  PrayerTimeCalculator.jamatMinutesFor(schedule, PrayerType.DHUHR, jumuah),
+                  settings.use24HourFormat,
                 )
               }
-            }
+            val jumuahRuleText =
+              when {
+                jumuah.useFixedTime -> "Fixed Friday time"
+                jumuah.offsetMinutes == 0 -> "Exact at Dhuhr start"
+                else -> "+${jumuah.offsetMinutes} min after Dhuhr start"
+              }
+            val jumuahSubtitle =
+              if (jumuahFormatted != null) "$jumuahRuleText · $jumuahFormatted" else jumuahRuleText
+
+            SettingsNavRow(
+              icon = Icons.Outlined.Mosque,
+              title = "Jumu'ah (Friday) Jamat · الجمعة",
+              subtitle = jumuahSubtitle,
+              onClick = onEditJumuahJamat,
+              testTag = "settings_jamat_jumuah",
+            )
           }
         }
       }

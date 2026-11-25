@@ -483,9 +483,11 @@ fun JamatEditorSheet(
   onConfigChanged: (JamatConfig) -> Unit,
   onResetDefault: () -> Unit,
   onDismiss: () -> Unit,
+  customTitle: String? = null,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val quickOffsets = listOf(0, 5, 10, 15, 20, 30)
+  val quickOffsets = listOf(0, 5, 10, 15, 20, 30, 45)
+  val displayTitle = customTitle ?: "${prayerType.displayName} Jamat"
 
   val previewTime =
     if (schedule != null) {
@@ -515,7 +517,7 @@ fun JamatEditorSheet(
       ) {
         Column {
           Text(
-            text = "${prayerType.displayName} Jamat",
+            text = displayTitle,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
           )
@@ -717,6 +719,7 @@ fun MosqueJamatOverviewSheet(
   onEditPrayerJamat: (PrayerType) -> Unit,
   onResetAllDefaults: () -> Unit,
   onDismiss: () -> Unit,
+  onEditJumuahJamat: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val tz = remember(settings.location.timeZoneId) { TimeZone.getTimeZone(settings.location.timeZoneId) }
@@ -749,7 +752,7 @@ fun MosqueJamatOverviewSheet(
             color = MaterialTheme.colorScheme.onBackground,
           )
           Text(
-            text = "Tap any prayer to customize your mosque timing",
+            text = "Tap any prayer or Jumu'ah to customize your mosque timing",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -769,7 +772,7 @@ fun MosqueJamatOverviewSheet(
         tonalElevation = 1.dp,
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-          PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
+          PrayerType.obligatoryPrayers.forEach { prayer ->
             val cfg = settings.jamatFor(prayer)
             val jamatTimeStr =
               if (schedule != null) {
@@ -834,10 +837,61 @@ fun MosqueJamatOverviewSheet(
                 }
               }
             }
-            if (idx < PrayerType.obligatoryPrayers.lastIndex) {
-              HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+          }
+
+          // Jumu'ah (Friday Congregation) Row
+          val jumuahCfg = settings.jumuahJamatConfig
+          val jumuahTimeStr =
+            if (schedule != null) {
+              PrayerTimeCalculator.formatMinutes(
+                PrayerTimeCalculator.jamatMinutesFor(schedule, PrayerType.DHUHR, jumuahCfg),
+                settings.use24HourFormat,
+              )
+            } else {
+              PrayerTimeCalculator.formatMinutes(
+                (jumuahCfg.fixedHour * 60 + jumuahCfg.fixedMinute).toDouble(),
+                settings.use24HourFormat,
+              )
+            }
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clickable { onEditJumuahJamat() }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("overview_jamat_jumuah"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Jumu'ah (Friday) · الجمعة",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text =
+                  when {
+                    jumuahCfg.useFixedTime -> "Fixed Friday Jamat time"
+                    jumuahCfg.offsetMinutes == 0 -> "Exact at Dhuhr start"
+                    else -> "+${jumuahCfg.offsetMinutes} min after Dhuhr start"
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+              Text(
+                text = jumuahTimeStr,
+                style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = "Fridays",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }

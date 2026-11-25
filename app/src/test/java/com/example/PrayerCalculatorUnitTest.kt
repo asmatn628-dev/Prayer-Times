@@ -359,4 +359,47 @@ class PrayerCalculatorUnitTest {
       assertTrue(fallback.reference.isNotBlank())
     }
   }
+
+  @Test
+  fun `same hadith index is returned across all languages and changes on refresh`() {
+    val dateKey = "2026-11-24"
+    val en0 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.ENGLISH, 0)
+    val ar0 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.ARABIC, 0)
+    val ur0 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.URDU, 0)
+    val hi0 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.HINDI, 0)
+
+    assertEquals(en0.hadithIndex, ar0.hadithIndex)
+    assertEquals(en0.hadithIndex, ur0.hadithIndex)
+    assertEquals(en0.hadithIndex, hi0.hadithIndex)
+
+    // Refreshing with offset 1 selects the next Hadith across all languages
+    val en1 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.ENGLISH, 1)
+    val ar1 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.ARABIC, 1)
+    val ur1 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.URDU, 1)
+    val hi1 = com.example.data.DailyHadithHelper.getSynchronizedHadith(dateKey, com.example.model.HadithLanguage.HINDI, 1)
+
+    assertTrue(en0.hadithIndex != en1.hadithIndex)
+    assertTrue(en0.text != en1.text)
+    assertEquals(en1.hadithIndex, ar1.hadithIndex)
+    assertEquals(en1.hadithIndex, ur1.hadithIndex)
+    assertEquals(en1.hadithIndex, hi1.hadithIndex)
+  }
+
+  @Test
+  fun `friday uses jumuah jamat config for dhuhr congregation`() {
+    val settings = com.example.model.PrayerSettings()
+    val tz = java.util.TimeZone.getTimeZone("Asia/Karachi")
+    // 2026-11-27 is a Friday
+    assertEquals(true, PrayerTimeCalculator.isFriday(2026, 11, 27, tz))
+    assertEquals(false, PrayerTimeCalculator.isFriday(2026, 11, 24, tz))
+
+    val fridayDhuhrJamat = settings.effectiveJamatFor(com.example.model.PrayerType.DHUHR, isFriday = true)
+    assertEquals(true, fridayDhuhrJamat.useFixedTime)
+    assertEquals(13, fridayDhuhrJamat.fixedHour)
+    assertEquals(30, fridayDhuhrJamat.fixedMinute)
+
+    val weekdayDhuhrJamat = settings.effectiveJamatFor(com.example.model.PrayerType.DHUHR, isFriday = false)
+    assertEquals(false, weekdayDhuhrJamat.useFixedTime)
+    assertEquals(15, weekdayDhuhrJamat.offsetMinutes)
+  }
 }

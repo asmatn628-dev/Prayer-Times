@@ -102,6 +102,7 @@ fun SharePrayerCardSheet(
   var includeJamat by rememberSaveable { mutableStateOf(uiState.settings.showJamatTimings) }
   var includeBikrami by rememberSaveable { mutableStateOf(true) }
   var includeHadith by rememberSaveable { mutableStateOf(true) }
+  var includeJummahBanner by rememberSaveable(uiState.isFriday) { mutableStateOf(uiState.isFriday) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -159,6 +160,7 @@ fun SharePrayerCardSheet(
         includeJamat = includeJamat,
         includeBikrami = includeBikrami,
         includeHadith = includeHadith,
+        includeJummahBanner = includeJummahBanner,
       )
 
       // Background Image Selector
@@ -258,15 +260,54 @@ fun SharePrayerCardSheet(
           label = { Text("Daily Hadith") },
           modifier = Modifier.testTag("share_toggle_hadith"),
         )
+        FilterChip(
+          selected = includeJummahBanner,
+          onClick = { includeJummahBanner = !includeJummahBanner },
+          label = { Text("Jumu'ah Mubarak") },
+          modifier = Modifier.testTag("share_toggle_jummah_banner"),
+        )
       }
 
       if (includeHadith) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text(
-            text = "Hadith Language",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Hadith Language (Same Hadith in All Languages)",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+              onClick = onRefreshHadith,
+              enabled = !uiState.isRefreshingHadith,
+              shape = RoundedCornerShape(50),
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier.testTag("share_change_hadith_chip"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Refresh,
+                  contentDescription = "Change to another Hadith",
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Change Hadith",
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+              }
+            }
+          }
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -293,6 +334,7 @@ fun SharePrayerCardSheet(
               includeJamat = includeJamat,
               includeBikrami = includeBikrami,
               includeHadith = includeHadith,
+              includeJummahBanner = includeJummahBanner,
             )
           onShareResult(ok)
           if (ok) onDismiss()
@@ -315,6 +357,7 @@ private fun ShareCardLivePreview(
   includeJamat: Boolean,
   includeBikrami: Boolean,
   includeHadith: Boolean,
+  includeJummahBanner: Boolean,
 ) {
   val sanctuaryColors = LocalSanctuaryColors.current
   val schedule = uiState.todaySchedule
@@ -371,6 +414,44 @@ private fun ShareCardLivePreview(
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.72f),
           )
+        }
+
+        // Jummah Mubarak Banner (automatically enabled on Fridays)
+        if (includeJummahBanner) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = gold.copy(alpha = 0.18f),
+            border = BorderStroke(1.2.dp, gold.copy(alpha = 0.78f)),
+            modifier = Modifier.fillMaxWidth().testTag("share_jummah_mubarak_banner"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "✦ JUMU'AH MUBARAK ✦",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = gold,
+              )
+              val arUrGreeting =
+                buildAnnotatedString {
+                  withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)) {
+                    append("جمعة مباركة")
+                  }
+                  append(" · ")
+                  withStyle(SpanStyle(fontFamily = UrduFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)) {
+                    append("جمعہ مبارک")
+                  }
+                }
+              Text(
+                text = arUrGreeting,
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium.copy(lineHeight = 22.sp),
+              )
+            }
+          }
         }
 
         // Hijri, Gregorian, and Bikrami (Desi) Dates
@@ -447,6 +528,7 @@ private fun ShareCardLivePreview(
             }
 
             PrayerType.entries.forEachIndexed { idx, prayer ->
+              val isFridayJumuah = (uiState.isFriday || includeJummahBanner) && prayer == PrayerType.DHUHR
               val isNext = next != null && !next.isTomorrow && next.prayerType == prayer
               val timeStr =
                 schedule?.let {
@@ -454,8 +536,10 @@ private fun ShareCardLivePreview(
                 } ?: "--:--"
               val jamatStr =
                 if (includeJamat && prayer.isObligatory && schedule != null) {
+                  val jConfig =
+                    if (isFridayJumuah) settings.jumuahJamatConfig else settings.jamatFor(prayer)
                   PrayerTimeCalculator.formatMinutes(
-                    PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, settings.jamatFor(prayer)),
+                    PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, jConfig),
                     settings.use24HourFormat,
                   )
                 } else {
@@ -468,17 +552,17 @@ private fun ShareCardLivePreview(
               ) {
                 val prayerLabel =
                   buildAnnotatedString {
-                    append(prayer.displayName)
+                    append(if (isFridayJumuah) "Jumu'ah" else prayer.displayName)
                     append(" ")
                     withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 13.sp)) {
-                      append(prayer.arabicName)
+                      append(if (isFridayJumuah) "الجمعة" else prayer.arabicName)
                     }
                   }
                 Text(
                   text = prayerLabel,
                   style = MaterialTheme.typography.bodySmall,
-                  fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isNext) gold else Color.White,
+                  fontWeight = if (isNext || isFridayJumuah) FontWeight.Bold else FontWeight.Medium,
+                  color = if (isNext || isFridayJumuah) gold else Color.White,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1.3f),
@@ -502,8 +586,60 @@ private fun ShareCardLivePreview(
                   )
                 }
               }
-              if (idx < PrayerType.entries.lastIndex) {
+              if (idx < PrayerType.entries.lastIndex || (includeJamat && !uiState.isFriday && !includeJummahBanner)) {
                 HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+              }
+            }
+
+            // On non-Friday days when Mosque Jamat is shown and Jummah Banner is off, also show Jumu'ah timing row
+            if (includeJamat && !uiState.isFriday && !includeJummahBanner) {
+              val jumuahStartStr =
+                schedule?.let {
+                  PrayerTimeCalculator.formatMinutes(it.minutesFor(PrayerType.DHUHR), settings.use24HourFormat)
+                } ?: "--:--"
+              val jumuahJamatStr =
+                schedule?.let {
+                  PrayerTimeCalculator.formatMinutes(
+                    PrayerTimeCalculator.jamatMinutesFor(it, PrayerType.DHUHR, settings.jumuahJamatConfig),
+                    settings.use24HourFormat,
+                  )
+                } ?: "--:--"
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                val jumuahLabel =
+                  buildAnnotatedString {
+                    append("Jumu'ah ")
+                    withStyle(SpanStyle(fontFamily = ArabicFontFamily, fontSize = 13.sp)) {
+                      append("الجمعة")
+                    }
+                  }
+                Text(
+                  text = jumuahLabel,
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = gold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1.3f),
+                )
+                Text(
+                  text = jumuahStartStr,
+                  style = TabularTimeStyle.copy(fontSize = 12.sp),
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color.White.copy(alpha = 0.85f),
+                  textAlign = TextAlign.End,
+                  modifier = Modifier.weight(1f),
+                )
+                Text(
+                  text = jumuahJamatStr,
+                  style = TabularTimeStyle.copy(fontSize = 12.sp),
+                  fontWeight = FontWeight.Bold,
+                  color = gold,
+                  textAlign = TextAlign.End,
+                  modifier = Modifier.weight(1f),
+                )
               }
             }
           }

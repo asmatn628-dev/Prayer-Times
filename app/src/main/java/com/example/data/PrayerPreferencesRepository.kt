@@ -59,6 +59,11 @@ class PrayerPreferencesRepository(private val context: Context) {
     fun jamatHour(prayer: PrayerType) = intPreferencesKey("jamat_hour_${prayer.name}")
     fun jamatMinute(prayer: PrayerType) = intPreferencesKey("jamat_minute_${prayer.name}")
 
+    val JUMUAH_FIXED = booleanPreferencesKey("jamat_fixed_JUMUAH")
+    val JUMUAH_OFFSET = intPreferencesKey("jamat_offset_JUMUAH")
+    val JUMUAH_HOUR = intPreferencesKey("jamat_hour_JUMUAH")
+    val JUMUAH_MINUTE = intPreferencesKey("jamat_minute_JUMUAH")
+
     fun alertEnabled(prayer: PrayerType) = booleanPreferencesKey("alert_enabled_${prayer.name}")
     fun alertSound(prayer: PrayerType) = stringPreferencesKey("alert_sound_${prayer.name}")
     fun alertOffset(prayer: PrayerType) = intPreferencesKey("alert_offset_${prayer.name}")
@@ -86,6 +91,8 @@ class PrayerPreferencesRepository(private val context: Context) {
     val HADITH_LANG = stringPreferencesKey("web_hadith_lang")
     val HADITH_FROM_WEB = booleanPreferencesKey("web_hadith_from_web")
     val HADITH_SETTING_LANG = stringPreferencesKey("hadith_setting_lang")
+    val HADITH_OFFSET_STEP = intPreferencesKey("hadith_offset_step")
+    val HADITH_OFFSET_DATE_KEY = stringPreferencesKey("hadith_offset_date_key")
   }
 
   val settingsFlow: Flow<PrayerSettings> =
@@ -127,6 +134,13 @@ class PrayerPreferencesRepository(private val context: Context) {
       } else {
         null
       }
+    }
+
+  val hadithOffsetFlow: Flow<Pair<String, Int>> =
+    context.prayerDataStore.data.map { prefs ->
+      val dateKey = prefs[Keys.HADITH_OFFSET_DATE_KEY] ?: ""
+      val step = prefs[Keys.HADITH_OFFSET_STEP] ?: 0
+      dateKey to step
     }
 
   suspend fun getCurrentSettings(): PrayerSettings =
@@ -192,6 +206,15 @@ class PrayerPreferencesRepository(private val context: Context) {
         )
       }
 
+    val defJumuah = PrayerSettings.defaultJumuahJamat()
+    val jumuahJamatConfig =
+      JamatConfig(
+        useFixedTime = prefs[Keys.JUMUAH_FIXED] ?: defJumuah.useFixedTime,
+        offsetMinutes = prefs[Keys.JUMUAH_OFFSET] ?: defJumuah.offsetMinutes,
+        fixedHour = prefs[Keys.JUMUAH_HOUR] ?: defJumuah.fixedHour,
+        fixedMinute = prefs[Keys.JUMUAH_MINUTE] ?: defJumuah.fixedMinute,
+      )
+
     return PrayerSettings(
       location = location,
       autoSelectMethodByLocation = autoMethod,
@@ -206,6 +229,7 @@ class PrayerPreferencesRepository(private val context: Context) {
       showJamatTimings = prefs[Keys.SHOW_JAMAT] ?: true,
       hadithLanguage = HadithLanguage.fromCode(prefs[Keys.HADITH_SETTING_LANG]),
       jamatConfigs = jamatConfigs,
+      jumuahJamatConfig = jumuahJamatConfig,
       alerts = alerts,
     )
   }
@@ -321,6 +345,15 @@ class PrayerPreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun updateJumuahJamatConfig(config: JamatConfig) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.JUMUAH_FIXED] = config.useFixedTime
+      prefs[Keys.JUMUAH_OFFSET] = config.offsetMinutes
+      prefs[Keys.JUMUAH_HOUR] = config.fixedHour
+      prefs[Keys.JUMUAH_MINUTE] = config.fixedMinute
+    }
+  }
+
   suspend fun resetAllJamatDefaults() {
     context.prayerDataStore.edit { prefs ->
       for (prayer in PrayerType.obligatoryPrayers) {
@@ -330,6 +363,11 @@ class PrayerPreferencesRepository(private val context: Context) {
         prefs[Keys.jamatHour(prayer)] = def.fixedHour
         prefs[Keys.jamatMinute(prayer)] = def.fixedMinute
       }
+      val defJumuah = PrayerSettings.defaultJumuahJamat()
+      prefs[Keys.JUMUAH_FIXED] = defJumuah.useFixedTime
+      prefs[Keys.JUMUAH_OFFSET] = defJumuah.offsetMinutes
+      prefs[Keys.JUMUAH_HOUR] = defJumuah.fixedHour
+      prefs[Keys.JUMUAH_MINUTE] = defJumuah.fixedMinute
     }
   }
 
@@ -411,6 +449,13 @@ class PrayerPreferencesRepository(private val context: Context) {
       prefs[Keys.HADITH_REF] = hadith.reference
       prefs[Keys.HADITH_LANG] = hadith.language.code
       prefs[Keys.HADITH_FROM_WEB] = hadith.isFromWeb
+    }
+  }
+
+  suspend fun saveHadithOffsetStep(dateKey: String, step: Int) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.HADITH_OFFSET_DATE_KEY] = dateKey
+      prefs[Keys.HADITH_OFFSET_STEP] = step
     }
   }
 

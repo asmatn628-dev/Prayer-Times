@@ -129,6 +129,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
   var showHijriAdjustDialog by rememberSaveable { mutableStateOf(false) }
   var showShareCardSheet by rememberSaveable { mutableStateOf(false) }
   var editingPrayerJamat by rememberSaveable { mutableStateOf<PrayerType?>(null) }
+  var editingJumuahJamat by rememberSaveable { mutableStateOf(false) }
   var editingPrayerAlert by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var pendingEnablePersistentPanel by remember { mutableStateOf(false) }
 
@@ -286,6 +287,9 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                   }
                   viewModel.togglePrayerAlertEnabled(prayer)
                 },
+                onSelectHadithLanguage = viewModel::setHadithLanguage,
+                onRefreshHadith = { viewModel.refreshDailyHadithFromWeb(forceAlternate = true) },
+                onEditJumuahJamat = { editingJumuahJamat = true },
               )
             }
             composable(ROUTE_QIBLA) {
@@ -329,6 +333,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onShowJamatChange = viewModel::setShowJamatTimings,
                 onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
+                onEditJumuahJamat = { editingJumuahJamat = true },
               )
             }
           }
@@ -366,6 +371,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
         onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
         onResetAllDefaults = viewModel::resetAllJamatDefaults,
         onDismiss = { showMosqueJamatOverview = false },
+        onEditJumuahJamat = { editingJumuahJamat = true },
       )
     }
 
@@ -384,6 +390,21 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
           )
         },
         onDismiss = { editingPrayerJamat = null },
+      )
+    }
+
+    if (editingJumuahJamat) {
+      JamatEditorSheet(
+        prayerType = PrayerType.DHUHR,
+        config = uiState.settings.jumuahJamatConfig,
+        schedule = uiState.todaySchedule,
+        use24HourFormat = uiState.settings.use24HourFormat,
+        onConfigChanged = { updated -> viewModel.updateJumuahJamatConfig(updated) },
+        onResetDefault = {
+          viewModel.updateJumuahJamatConfig(PrayerSettings.defaultJumuahJamat())
+        },
+        onDismiss = { editingJumuahJamat = false },
+        customTitle = "Jumu'ah (Friday) Jamat",
       )
     }
 

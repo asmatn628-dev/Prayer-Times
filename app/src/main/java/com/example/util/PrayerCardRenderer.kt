@@ -53,6 +53,7 @@ object PrayerCardRenderer {
     includeJamat: Boolean,
     includeBikrami: Boolean,
     includeHadith: Boolean,
+    includeJummahBanner: Boolean = uiState.isFriday,
   ): Boolean {
     val bitmap =
       renderCardBitmap(
@@ -62,6 +63,7 @@ object PrayerCardRenderer {
         includeJamat = includeJamat,
         includeBikrami = includeBikrami,
         includeHadith = includeHadith,
+        includeJummahBanner = includeJummahBanner,
       )
     return try {
       val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
@@ -104,6 +106,7 @@ object PrayerCardRenderer {
     includeJamat: Boolean,
     includeBikrami: Boolean,
     includeHadith: Boolean,
+    includeJummahBanner: Boolean,
   ): Bitmap {
     val bmp = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
@@ -198,12 +201,77 @@ object PrayerCardRenderer {
       methodPaint,
     )
 
-    y += 96f
+    y += 74f
+
+    // 3b. Jummah Mubarak Golden Banner (automatically rendered on Fridays)
+    if (includeJummahBanner) {
+      val bannerRect = RectF(margin, y, CARD_WIDTH - margin, y + 66f)
+      val bannerBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(65, 229, 193, 88)
+      }
+      val bannerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = Color.argb(200, 229, 193, 88)
+      }
+      canvas.drawRoundRect(bannerRect, 20f, 20f, bannerBgPaint)
+      canvas.drawRoundRect(bannerRect, 20f, 20f, bannerStrokePaint)
+
+      val bannerTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = gold
+        textSize = 26f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      }
+      canvas.drawText("✦ JUMU'AH MUBARAK ✦", margin + 26f, y + 43f, bannerTitlePaint)
+
+      val greetingSpannable = SpannableStringBuilder()
+      val arStart = 0
+      greetingSpannable.append("جمعة مباركة")
+      greetingSpannable.setSpan(
+        CustomTypefaceSpan(arabicBoldTypeface),
+        arStart,
+        greetingSpannable.length,
+        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+      )
+      greetingSpannable.append(" · ")
+      val urStart = greetingSpannable.length
+      greetingSpannable.append("جمعہ مبارک")
+      greetingSpannable.setSpan(
+        CustomTypefaceSpan(urduBoldTypeface),
+        urStart,
+        greetingSpannable.length,
+        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+      )
+
+      val greetingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 25f
+      }
+      val greetingLayout =
+        StaticLayout.Builder.obtain(
+            greetingSpannable,
+            0,
+            greetingSpannable.length,
+            greetingPaint,
+            (contentWidth / 2f).toInt(),
+          )
+          .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+          .setMaxLines(1)
+          .build()
+      canvas.save()
+      canvas.translate(CARD_WIDTH - margin - 26f - (contentWidth / 2f), y + 14f)
+      greetingLayout.draw(canvas)
+      canvas.restore()
+
+      y += 84f
+    } else {
+      y += 22f
+    }
 
     // 4. Hijri Date (Gold), Gregorian Date & Bikrami (Desi) Date
     val hijriPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = gold
-      textSize = 42f
+      textSize = 40f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val hijriSpannable = SpannableStringBuilder(uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" })
@@ -243,16 +311,16 @@ object PrayerCardRenderer {
 
     val gregPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = softWhite
-      textSize = 29f
+      textSize = 28f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
-    canvas.drawText(uiState.gregorianDateText, margin, y + 26f, gregPaint)
-    y += 40f
+    canvas.drawText(uiState.gregorianDateText, margin, y + 25f, gregPaint)
+    y += 38f
 
     if (includeBikrami && uiState.todayBikramiDisplay.isNotBlank()) {
       val desiPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(230, 178, 223, 212)
-        textSize = 28f
+        textSize = 27f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       }
       val desiSpannable = SpannableStringBuilder("Desi: ${uiState.todayBikramiDisplay}")
@@ -276,15 +344,17 @@ object PrayerCardRenderer {
       canvas.translate(margin, y)
       desiLayout.draw(canvas)
       canvas.restore()
-      y += desiLayout.height + 8f
+      y += desiLayout.height + 6f
     }
 
-    y += 14f
+    y += 12f
 
     // 5. Glassmorphic Prayer Schedule Table
-    val rowHeight = 82f
+    val showSeparateJumuahRow = includeJamat && !uiState.isFriday && !includeJummahBanner
+    val totalRows = PrayerType.entries.size + if (showSeparateJumuahRow) 1 else 0
+    val rowHeight = if (includeJummahBanner || showSeparateJumuahRow) 74f else 82f
     val headerExtra = if (includeJamat) 42f else 18f
-    val tableHeight = headerExtra + PrayerType.entries.size * rowHeight + 16f
+    val tableHeight = headerExtra + totalRows * rowHeight + 16f
     val tableRect = RectF(margin, y, CARD_WIDTH - margin, y + tableHeight)
     val tableBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.argb(145, 10, 26, 23)
@@ -314,23 +384,23 @@ object PrayerCardRenderer {
 
     val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.WHITE
-      textSize = 33f
+      textSize = 31f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val arabicNamePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = mutedWhite
-      textSize = 28f
+      textSize = 27f
       typeface = arabicTypeface
     }
     val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.WHITE
-      textSize = 33f
+      textSize = 31f
       textAlign = Paint.Align.RIGHT
       typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
     val jamatPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
       color = gold
-      textSize = 30f
+      textSize = 29f
       textAlign = Paint.Align.RIGHT
       typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
@@ -341,6 +411,7 @@ object PrayerCardRenderer {
 
     val nextPrayer = uiState.nextPrayer
     PrayerType.entries.forEachIndexed { idx, prayer ->
+      val isFridayJumuah = (uiState.isFriday || includeJummahBanner) && prayer == PrayerType.DHUHR
       val isNext = nextPrayer != null && !nextPrayer.isTomorrow && nextPrayer.prayerType == prayer
       if (isNext) {
         val hiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -355,10 +426,12 @@ object PrayerCardRenderer {
       }
 
       val centerY = rowY + rowHeight / 2f + 11f
-      namePaint.color = if (isNext) gold else if (prayer.isObligatory) Color.WHITE else softWhite
-      canvas.drawText(prayer.displayName, margin + 32f, centerY, namePaint)
-      val nameW = namePaint.measureText(prayer.displayName)
-      canvas.drawText("  ${prayer.arabicName}", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
+      val displayName = if (isFridayJumuah) "Jumu'ah" else prayer.displayName
+      val arabicLabel = if (isFridayJumuah) "الجمعة" else prayer.arabicName
+      namePaint.color = if (isNext || isFridayJumuah) gold else if (prayer.isObligatory) Color.WHITE else softWhite
+      canvas.drawText(displayName, margin + 32f, centerY, namePaint)
+      val nameW = namePaint.measureText(displayName)
+      canvas.drawText("  $arabicLabel", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
 
       val timeText =
         if (schedule != null) {
@@ -372,8 +445,9 @@ object PrayerCardRenderer {
         canvas.drawText(timeText, CARD_WIDTH - margin - 210f, centerY, timePaint)
         val jText =
           if (prayer.isObligatory && schedule != null) {
+            val jConfig = if (isFridayJumuah) settings.jumuahJamatConfig else settings.jamatFor(prayer)
             PrayerTimeCalculator.formatMinutes(
-              PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, settings.jamatFor(prayer)),
+              PrayerTimeCalculator.jamatMinutesFor(schedule, prayer, jConfig),
               settings.use24HourFormat,
             )
           } else {
@@ -385,7 +459,7 @@ object PrayerCardRenderer {
         canvas.drawText(timeText, CARD_WIDTH - margin - 32f, centerY, timePaint)
       }
 
-      if (idx < PrayerType.entries.lastIndex) {
+      if (idx < PrayerType.entries.lastIndex || showSeparateJumuahRow) {
         canvas.drawLine(
           margin + 28f,
           rowY + rowHeight,
@@ -397,7 +471,35 @@ object PrayerCardRenderer {
       rowY += rowHeight
     }
 
-    y = tableRect.bottom + 24f
+    if (showSeparateJumuahRow) {
+      val centerY = rowY + rowHeight / 2f + 11f
+      namePaint.color = gold
+      canvas.drawText("Jumu'ah", margin + 32f, centerY, namePaint)
+      val nameW = namePaint.measureText("Jumu'ah")
+      canvas.drawText("  الجمعة", margin + 32f + nameW, centerY - 1f, arabicNamePaint)
+
+      val jumuahStart =
+        if (schedule != null) {
+          PrayerTimeCalculator.formatMinutes(schedule.minutesFor(PrayerType.DHUHR), settings.use24HourFormat)
+        } else {
+          "--:--"
+        }
+      val jumuahJamat =
+        if (schedule != null) {
+          PrayerTimeCalculator.formatMinutes(
+            PrayerTimeCalculator.jamatMinutesFor(schedule, PrayerType.DHUHR, settings.jumuahJamatConfig),
+            settings.use24HourFormat,
+          )
+        } else {
+          "--:--"
+        }
+      timePaint.color = softWhite
+      canvas.drawText(jumuahStart, CARD_WIDTH - margin - 210f, centerY, timePaint)
+      canvas.drawText(jumuahJamat, CARD_WIDTH - margin - 32f, centerY, jamatPaint)
+      rowY += rowHeight
+    }
+
+    y = tableRect.bottom + 20f
 
     // 6. Hadith of the Day Box (toggled ON by default)
     val footerTop = CARD_HEIGHT - 168f

@@ -73,6 +73,7 @@ data class PrayerUiState(
   val todayHijriRegionLabel: String = "",
   val todayBikramiDisplay: String = "",
   val todayBikramiUrduMonth: String = "",
+  val isFriday: Boolean = false,
   val dailyHadith: DailyHadith = DailyHadithHelper.fallbackHadithForDate("2026-11-24"),
   val isRefreshingHadith: Boolean = false,
   val isHijriFromWeb: Boolean = false,
@@ -160,8 +161,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         repository.tasbeehFlow,
         repository.cachedHijriFlow,
         repository.cachedHadithFlow,
-      ) { settings, tasbeeh, cachedHijri, cachedHadith ->
-        PersistenceBundle(settings, tasbeeh, cachedHijri, cachedHadith)
+        repository.hadithOffsetFlow,
+      ) { settings, tasbeeh, cachedHijri, cachedHadith, hadithOffset ->
+        PersistenceBundle(settings, tasbeeh, cachedHijri, cachedHadith, hadithOffset)
       }
 
   private data class PersistenceBundle(
@@ -169,6 +171,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val tasbeeh: TasbeehState,
     val cachedHijri: HijriDateResult?,
     val cachedHadith: DailyHadith?,
+    val hadithOffset: Pair<String, Int>,
   )
 
   val uiState: StateFlow<PrayerUiState> =
@@ -182,7 +185,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         val settings = bundle.settings
         val tasbeeh = bundle.tasbeeh
         val cachedHijri = bundle.cachedHijri
-        val cachedHadith = bundle.cachedHadith
+        val (savedHadithDate, savedHadithStep) = bundle.hadithOffset
         val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
         val todayCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
         val year = todayCal.get(Calendar.YEAR)
@@ -264,13 +267,23 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           PrayerTimeCalculator.formatHijriArabicMonth(year, month, day, hijriAdjustment)
         val bikrami = PrayerTimeCalculator.calculateBikramiDate(year, month, day)
 
+        val effectiveHadithStep =
+          if (savedHadithDate == todayDateKey) maxOf(savedHadithStep, hadithAlternateStep)
+          else hadithAlternateStep
+        val expectedHadithIdx =
+          DailyHadithHelper.indexForDateAndOffset(todayDateKey, effectiveHadithStep)
+
         val activeHadith =
           when {
             status.liveHadith?.dateKey == todayDateKey &&
-              status.liveHadith.language == settings.hadithLanguage -> status.liveHadith
-            cachedHadith?.dateKey == todayDateKey &&
-              cachedHadith.language == settings.hadithLanguage -> cachedHadith
-            else -> DailyHadithHelper.fallbackHadithForDate(todayDateKey, settings.hadithLanguage)
+              status.liveHadith.language == settings.hadithLanguage &&
+              status.liveHadith.hadithIndex == expectedHadithIdx -> status.liveHadith
+            else ->
+              DailyHadithHelper.getSynchronizedHadith(
+                dateKey = todayDateKey,
+                language = settings.hadithLanguage,
+                offset = effectiveHadithStep,
+              )
           }
 
         val monthSchedules =
@@ -305,6 +318,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             hijriAuthority.displayName
           }
 
+        val todayIsFriday = todayCal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+
         PrayerUiState(
           settings = settings,
           nowEpochMillis = nowMillis,
@@ -321,6 +336,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           todayHijriRegionLabel = activeHijri?.regionLabel?.ifBlank { defaultRegionLabel } ?: defaultRegionLabel,
           todayBikramiDisplay = bikrami.formatted,
           todayBikramiUrduMonth = bikrami.monthUrdu,
+          isFriday = todayIsFriday,
           dailyHadith = activeHadith,
           isRefreshingHadith = status.isRefreshingHadith,
           isHijriFromWeb = activeHijri?.isFromWeb ?: false,
@@ -347,6 +363,24 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
         PrayerNotificationManager.updatePersistentPanel(appContext, settings)
         PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+      }
+    }
+    viewModelScope.launch {
+      repository.hadithOffsetFlow.collect { (savedDate, savedStep) ->
+        val settings = uiState.value.settings
+        val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+        val cal = Calendar.getInstance(tz)
+        val todayDateKey =
+          String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+          )
+        if (savedDate == todayDateKey && savedStep > hadithAlternateStep) {
+          hadithAlternateStep = savedStep
+        }
       }
     }
     viewModelScope.launch {
@@ -433,7 +467,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
               cal.get(Calendar.DAY_OF_MONTH),
             )
         if (forceAlternate) {
-          hadithAlternateStep += 1
+          hadithAlternateStep =
+            (hadithAlternateStep + 1) % DailyHadithHelper.AUTHENTIC_HADITH_CATALOG.size
+          repository.saveHadithOffsetStep(effectiveDateKey, hadithAlternateStep)
         }
         val fetched =
           dailyHadithHelper.fetchDailyHadith(
@@ -442,9 +478,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             forceAlternateOffset = hadithAlternateStep,
           )
         liveHadithResult.value = fetched
-        if (fetched.isFromWeb) {
-          repository.saveCachedHadith(fetched)
-        }
+        repository.saveCachedHadith(fetched)
       } finally {
         hadithLoading.value = false
       }
@@ -572,6 +606,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   fun updateJamatConfig(prayer: PrayerType, config: JamatConfig) {
     viewModelScope.launch { repository.updateJamatConfig(prayer, config) }
+  }
+
+  fun updateJumuahJamatConfig(config: JamatConfig) {
+    viewModelScope.launch { repository.updateJumuahJamatConfig(config) }
   }
 
   fun resetAllJamatDefaults() {

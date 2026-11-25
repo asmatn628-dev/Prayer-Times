@@ -172,6 +172,7 @@ data class PrayerSettings(
   val showJamatTimings: Boolean = true,
   val hadithLanguage: HadithLanguage = HadithLanguage.ENGLISH,
   val jamatConfigs: Map<PrayerType, JamatConfig> = defaultJamatConfigs(),
+  val jumuahJamatConfig: JamatConfig = defaultJumuahJamat(),
   val alerts: Map<PrayerType, PrayerAlertConfig> = defaultAlerts(),
 ) {
   fun alertFor(prayerType: PrayerType): PrayerAlertConfig =
@@ -179,6 +180,9 @@ data class PrayerSettings(
 
   fun jamatFor(prayerType: PrayerType): JamatConfig =
     jamatConfigs[prayerType] ?: defaultJamatFor(prayerType)
+
+  fun effectiveJamatFor(prayerType: PrayerType, isFriday: Boolean): JamatConfig =
+    if (isFriday && prayerType == PrayerType.DHUHR) jumuahJamatConfig else jamatFor(prayerType)
 
   fun effectiveHijriAuthority(): com.example.domain.HijriCalendarAuthority =
     com.example.domain.LocationMethodResolver.resolveForLocation(location).hijriAuthority
@@ -210,6 +214,9 @@ data class PrayerSettings(
         PrayerType.ISHA -> JamatConfig(useFixedTime = false, offsetMinutes = 15, fixedHour = 20, fixedMinute = 0)
         PrayerType.SUNRISE -> JamatConfig(useFixedTime = false, offsetMinutes = 0)
       }
+
+    fun defaultJumuahJamat(): JamatConfig =
+      JamatConfig(useFixedTime = true, offsetMinutes = 45, fixedHour = 13, fixedMinute = 30)
 
     fun defaultJamatConfigs(): Map<PrayerType, JamatConfig> =
       PrayerType.obligatoryPrayers.associateWith { defaultJamatFor(it) }

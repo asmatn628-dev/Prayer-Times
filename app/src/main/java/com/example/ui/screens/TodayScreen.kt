@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
+import com.example.model.HadithLanguage
 import com.example.model.JamatConfig
 import com.example.model.PrayerType
 import com.example.ui.theme.ArabicFontFamily
@@ -79,7 +80,9 @@ import com.example.ui.theme.LocalSanctuaryColors
 import com.example.ui.theme.TabularHeroCountdownStyle
 import com.example.ui.theme.TabularTimeStyle
 import com.example.ui.theme.UrduFontFamily
+import com.example.ui.theme.fontFamilyForHadith
 import com.example.ui.theme.formatArabicUrduMonthAnnotated
+import com.example.ui.theme.formatHadithLanguageLabel
 import com.example.ui.viewmodel.PrayerUiState
 import java.util.TimeZone
 
@@ -95,6 +98,9 @@ fun TodayScreen(
   onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
   onTogglePrayerAlert: (PrayerType) -> Unit,
+  onSelectHadithLanguage: (HadithLanguage) -> Unit = {},
+  onRefreshHadith: () -> Unit = {},
+  onEditJumuahJamat: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val schedule = uiState.todaySchedule
@@ -559,9 +565,10 @@ fun TodayScreen(
         }
       }
 
-      // 6 Daily Prayer Rows (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha)
+      // 6 Daily Prayer Rows (Fajr, Sunrise, Dhuhr / Jumu'ah on Friday, Asr, Maghrib, Isha)
       if (schedule != null) {
         items(PrayerType.entries, key = { it.name }) { prayer ->
+          val isFridayJumuah = uiState.isFriday && prayer == PrayerType.DHUHR
           val isNext = next != null && !next.isTomorrow && next.prayerType == prayer
           val alertConfig = settings.alertFor(prayer)
           val timeText =
@@ -571,7 +578,7 @@ fun TodayScreen(
             )
           val startEpoch = PrayerTimeCalculator.prayerEpochMillis(schedule, prayer, tz)
 
-          val jamatConfig = settings.jamatFor(prayer)
+          val jamatConfig = settings.effectiveJamatFor(prayer, uiState.isFriday)
           val jamatEpoch = PrayerTimeCalculator.jamatEpochMillis(schedule, prayer, jamatConfig, tz)
           val jamatTimeText =
             PrayerTimeCalculator.formatMinutes(
@@ -604,6 +611,9 @@ fun TodayScreen(
 
           PrayerRowCard(
             prayer = prayer,
+            displayTitleOverride = if (isFridayJumuah) "Jumu'ah (Dhuhr)" else null,
+            arabicTitleOverride = if (isFridayJumuah) "الجمعة" else null,
+            jamatLabelPrefix = if (isFridayJumuah) "Jumu'ah Jamat" else "Jamat",
             timeText = timeText,
             isNext = isNext,
             isInJamatWindow = isInJamatWindow,
@@ -625,16 +635,272 @@ fun TodayScreen(
               }
             },
             onJamatClick = {
-              if (prayer.isObligatory) {
+              if (isFridayJumuah) {
+                onEditJumuahJamat()
+              } else if (prayer.isObligatory) {
                 onEditPrayerJamat(prayer)
               }
             },
           )
         }
+
+        // Dedicated Friday Jumu'ah Timings Card (always visible when Jamat timings are enabled so users can check/edit Jumu'ah any day)
+        if (settings.showJamatTimings) {
+          item {
+            val jumuahCfg = settings.jumuahJamatConfig
+            val jumuahStartText =
+              PrayerTimeCalculator.formatMinutes(
+                schedule.minutesFor(PrayerType.DHUHR),
+                settings.use24HourFormat,
+              )
+            val jumuahJamatText =
+              PrayerTimeCalculator.formatMinutes(
+                PrayerTimeCalculator.jamatMinutesFor(schedule, PrayerType.DHUHR, jumuahCfg),
+                settings.use24HourFormat,
+              )
+            JumuahTimingBannerCard(
+              isFriday = uiState.isFriday,
+              khutbahBeginsTime = jumuahStartText,
+              jumuahJamatTime = jumuahJamatText,
+              jumuahConfig = jumuahCfg,
+              onClick = onEditJumuahJamat,
+            )
+          }
+        }
+      }
+
+      // Daily Hadith Card with Language Switcher & Refresh Button (synchronized across all languages)
+      item {
+        DailyHadithDashboardCard(
+          uiState = uiState,
+          onSelectHadithLanguage = onSelectHadithLanguage,
+          onRefreshHadith = onRefreshHadith,
+        )
       }
 
       item {
         Spacer(modifier = Modifier.height(8.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun DailyHadithDashboardCard(
+  uiState: PrayerUiState,
+  onSelectHadithLanguage: (HadithLanguage) -> Unit,
+  onRefreshHadith: () -> Unit,
+) {
+  val hadith = uiState.dailyHadith
+  val isRtl = hadith.language.isRtl
+  val hadithFont = fontFamilyForHadith(hadith.language)
+  val hadithLineHeight =
+    when (hadith.language) {
+      HadithLanguage.URDU -> 30.sp
+      HadithLanguage.ARABIC -> 26.sp
+      else -> 21.sp
+    }
+
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier.fillMaxWidth().testTag("today_hadith_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = hadith.language.sectionTitle,
+            style =
+              MaterialTheme.typography.labelLarge.copy(
+                fontFamily = hadithFont ?: MaterialTheme.typography.labelLarge.fontFamily,
+                fontSize = if (isRtl) 14.sp else 12.sp,
+                lineHeight = if (hadith.language == HadithLanguage.URDU) 24.sp else 18.sp,
+              ),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        IconButton(
+          onClick = onRefreshHadith,
+          enabled = !uiState.isRefreshingHadith,
+          modifier = Modifier.size(48.dp).testTag("today_refresh_hadith_button"),
+        ) {
+          if (uiState.isRefreshingHadith) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+          } else {
+            Icon(
+              imageVector = Icons.Outlined.Refresh,
+              contentDescription = "Change to another Hadith",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+      }
+
+      Text(
+        text = if (isRtl) hadith.text else "“${hadith.text}”",
+        style =
+          MaterialTheme.typography.bodyMedium.copy(
+            fontFamily = hadithFont ?: MaterialTheme.typography.bodyMedium.fontFamily,
+            fontSize = if (isRtl) 16.sp else 14.sp,
+            lineHeight = hadithLineHeight,
+          ),
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign =
+          if (isRtl) androidx.compose.ui.text.style.TextAlign.End
+          else androidx.compose.ui.text.style.TextAlign.Start,
+        modifier = Modifier.fillMaxWidth().testTag("today_hadith_text"),
+      )
+
+      Text(
+        text = "— ${hadith.reference}",
+        style =
+          MaterialTheme.typography.labelMedium.copy(
+            fontFamily = hadithFont ?: MaterialTheme.typography.labelMedium.fontFamily,
+            fontSize = if (isRtl) 13.sp else 12.sp,
+            lineHeight = if (hadith.language == HadithLanguage.URDU) 22.sp else 16.sp,
+          ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign =
+          if (isRtl) androidx.compose.ui.text.style.TextAlign.Start
+          else androidx.compose.ui.text.style.TextAlign.End,
+        modifier = Modifier.fillMaxWidth().testTag("today_hadith_reference"),
+      )
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        HadithLanguage.entries.forEach { lang ->
+          val isSelected = uiState.settings.hadithLanguage == lang
+          Surface(
+            onClick = { onSelectHadithLanguage(lang) },
+            shape = RoundedCornerShape(50),
+            color =
+              if (isSelected) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            border =
+              BorderStroke(
+                width = 1.dp,
+                color =
+                  if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant,
+              ),
+            modifier = Modifier.testTag("today_hadith_lang_${lang.code}"),
+          ) {
+            Text(
+              text = formatHadithLanguageLabel(lang),
+              style = MaterialTheme.typography.labelSmall,
+              color =
+                if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun JumuahTimingBannerCard(
+  isFriday: Boolean,
+  khutbahBeginsTime: String,
+  jumuahJamatTime: String,
+  jumuahConfig: JamatConfig,
+  onClick: () -> Unit,
+) {
+  val sanctuaryColors = LocalSanctuaryColors.current
+  val containerColor =
+    if (isFriday) MaterialTheme.colorScheme.secondaryContainer
+    else MaterialTheme.colorScheme.surface
+  val borderColor =
+    if (isFriday) sanctuaryColors.goldAccent
+    else MaterialTheme.colorScheme.outlineVariant
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(20.dp),
+    color = containerColor,
+    border = BorderStroke(if (isFriday) 1.5.dp else 1.dp, borderColor),
+    modifier = Modifier.fillMaxWidth().testTag("today_jumuah_timings_card"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+        Box(
+          modifier =
+            Modifier.size(40.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Mosque,
+            contentDescription = "Jumu'ah Timings",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = if (isFriday) "Jumu'ah Mubarak" else "Jumu'ah (Friday) Timings",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "الجمعة",
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = ArabicFontFamily, fontSize = 14.sp),
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+          val ruleLabel =
+            when {
+              jumuahConfig.useFixedTime -> "Fixed Mosque Time"
+              jumuahConfig.offsetMinutes == 0 -> "At Dhuhr Start"
+              else -> "+${jumuahConfig.offsetMinutes}m after Dhuhr"
+            }
+          Text(
+            text = "Begins $khutbahBeginsTime · $ruleLabel (Tap to set)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(10.dp))
+
+      Column(horizontalAlignment = Alignment.End) {
+        Text(
+          text = "JUMU'AH JAMAT",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = jumuahJamatTime,
+          style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onSurface,
+        )
       }
     }
   }
@@ -656,6 +922,9 @@ private fun PrayerRowCard(
   onRowClick: () -> Unit,
   onBellClick: () -> Unit,
   onJamatClick: () -> Unit,
+  displayTitleOverride: String? = null,
+  arabicTitleOverride: String? = null,
+  jamatLabelPrefix: String = "Jamat",
 ) {
   val sanctuaryColors = LocalSanctuaryColors.current
   val containerColor by
@@ -730,14 +999,14 @@ private fun PrayerRowCard(
         Column(modifier = Modifier.weight(1f)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = prayer.displayName,
+              text = displayTitleOverride ?: prayer.displayName,
               style = MaterialTheme.typography.titleMedium,
               fontWeight = if (isNext || isInJamatWindow) FontWeight.Bold else FontWeight.SemiBold,
               color = titleColor,
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = prayer.arabicName,
+              text = arabicTitleOverride ?: prayer.arabicName,
               style = MaterialTheme.typography.bodySmall.copy(fontFamily = ArabicFontFamily, fontSize = 14.sp),
               color = subColor,
             )
@@ -823,7 +1092,7 @@ private fun PrayerRowCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Jamat $jamatTimeText",
+              text = "$jamatLabelPrefix $jamatTimeText",
               style = TabularTimeStyle.copy(fontWeight = FontWeight.SemiBold),
               color = titleColor,
             )

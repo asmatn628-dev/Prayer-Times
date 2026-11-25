@@ -315,6 +315,20 @@ object PrayerTimeCalculator {
     return cal.timeInMillis
   }
 
+  fun isFriday(schedule: DailyPrayerSchedule, tz: TimeZone = TimeZone.getDefault()): Boolean =
+    isFriday(schedule.year, schedule.month, schedule.day, tz)
+
+  fun isFriday(year: Int, month: Int, day: Int, tz: TimeZone = TimeZone.getDefault()): Boolean {
+    val cal = Calendar.getInstance(tz).apply {
+      set(Calendar.YEAR, year)
+      set(Calendar.MONTH, month - 1)
+      set(Calendar.DAY_OF_MONTH, day)
+      set(Calendar.HOUR_OF_DAY, 12)
+      set(Calendar.MINUTE, 0)
+    }
+    return cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+  }
+
   fun findActiveOrNextJamat(
     nowMillis: Long,
     todaySchedule: DailyPrayerSchedule,
@@ -322,8 +336,9 @@ object PrayerTimeCalculator {
     settings: PrayerSettings,
   ): JamatInfo {
     val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+    val todayIsFriday = isFriday(todaySchedule, tz)
     for (prayer in PrayerType.obligatoryPrayers) {
-      val config = settings.jamatFor(prayer)
+      val config = settings.effectiveJamatFor(prayer, todayIsFriday)
       val startMillis = prayerEpochMillis(todaySchedule, prayer, tz)
       val jamatMillis = jamatEpochMillis(todaySchedule, prayer, config, tz)
       if (jamatMillis > nowMillis) {
