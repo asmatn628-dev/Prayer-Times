@@ -521,7 +521,11 @@ object PrayerCardRenderer {
       val textAvailWidth = (contentWidth - 60f).toInt()
       val hadithLayout =
         StaticLayout.Builder.obtain(quoteText, 0, quoteText.length, hadithBodyPaint, textAvailWidth)
-          .setAlignment(if (isRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+          .setTextDirection(
+            if (isRtl) android.text.TextDirectionHeuristics.RTL
+            else android.text.TextDirectionHeuristics.LTR
+          )
+          .setAlignment(Layout.Alignment.ALIGN_NORMAL)
           .setLineSpacing(
             0f,
             when (hadith.language) {
@@ -558,8 +562,10 @@ object PrayerCardRenderer {
         textAlign = if (isRtl) Paint.Align.RIGHT else Paint.Align.LEFT
         typeface = hadithTitleTypeface
       }
+      val titleStr =
+        if (isRtl) "\u200F${hadith.language.sectionTitle}" else hadith.language.sectionTitle
       canvas.drawText(
-        hadith.language.sectionTitle,
+        titleStr,
         if (isRtl) CARD_WIDTH - margin - 30f else margin + 30f,
         headerBaselineY,
         hTitlePaint,
@@ -571,8 +577,9 @@ object PrayerCardRenderer {
         textAlign = if (isRtl) Paint.Align.LEFT else Paint.Align.RIGHT
         typeface = hadithBodyTypeface
       }
+      val refStr = if (isRtl) "\u200F${hadith.reference}" else hadith.reference
       canvas.drawText(
-        hadith.reference,
+        refStr,
         if (isRtl) margin + 30f else CARD_WIDTH - margin - 30f,
         headerBaselineY,
         hRefPaint,

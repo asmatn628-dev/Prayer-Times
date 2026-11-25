@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Prayer Times (com.timing.prayer)</title>
+  <meta name="description" content="Official Privacy Policy for Prayer Times (com.timing.prayer) Android application." />
+  <style>
+    :root {
+      --bg: #FAF7F0;
+      --surface: #F2ECE1;
+      --border: #D5CEC0;
+      --emerald: #0F4C3A;
+      --emerald-deep: #07291E;
+      --emerald-soft: #CFE8DD;
+      --gold: #C89B3C;
+      --text: #171C19;
+      --muted: #4E5651;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.65;
+    }
+    /* Navbar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background-color: rgba(250, 247, 240, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--emerald);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--emerald), var(--emerald-deep));
+      color: var(--gold);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      transition: background-color 0.2s, color 0.2s;
+    }
+    .nav-links a:hover {
+      background-color: var(--surface);
+      color: var(--emerald);
+    }
+    .nav-links a.active {
+      background-color: var(--emerald);
+      color: #FFFFFF;
+    }
+
+    /* Main Content */
+    .page-wrap {
+      padding: 40px 16px 72px;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 40px 32px;
+      box-shadow: 0 12px 36px rgba(15, 76, 58, 0.08);
+    }
+    .badge {
+      display: inline-block;
+      background-color: var(--emerald-soft);
+      color: var(--emerald-deep);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 36px;
+      color: var(--emerald);
+      margin: 0 0 8px 0;
+      line-height: 1.2;
+    }
+    .meta {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0 0 28px 0;
+    }
+    .summary-card {
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--emerald);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 28px;
+    }
+    .summary-card h2 {
+      font-size: 17px;
+      color: var(--emerald);
+      margin: 0 0 8px 0;
+      border: none;
+      padding: 0;
+    }
+    h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 23px;
+      color: var(--emerald);
+      margin: 26px 0 10px 0;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    ul {
+      padding-left: 20px;
+      margin: 10px 0;
+    }
+    li { margin-bottom: 10px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .perm-card {
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .perm-title {
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--emerald);
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .perm-desc {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .btn {
+      display: inline-block;
+      background-color: var(--emerald);
+      color: #ffffff;
+      text-decoration: none;
+      padding: 10px 20px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    /* Footer */
+    .footer {
+      border-top: 1px solid var(--border);
+      background-color: var(--surface);
+      padding: 32px 20px;
+    }
+    .footer-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .footer-links a {
+      color: var(--emerald);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="https://sites.google.com/view/prayrtimings/home" class="brand">
+        <span class="brand-icon">☽</span>
+        <span>Prayer Times</span>
+      </a>
+      <nav class="nav-links">
+        <a href="https://sites.google.com/view/prayrtimings/home">Home</a>
+        <a href="https://sites.google.com/view/prayrtimings/Privacy" class="active">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions">Terms &amp; Conditions</a>
+        <a href="mailto:asmatullah9327@gmail.com">Contact</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <div class="container">
+      <div class="badge">OFFLINE-FIRST · ZERO DATA COLLECTION</div>
+      <h1>Privacy Policy — Prayer Times</h1>
+      <p class="meta">
+        <strong>Package ID:</strong> <code>com.timing.prayer</code> &nbsp;·&nbsp;
+        <strong>Effective Date:</strong> November 25, 2026
+      </p>
+
+      <div class="summary-card">
+        <h2>Privacy at a Glance</h2>
+        <p style="margin:0;">
+          <strong>Prayer Times</strong> is a private, offline-first Islamic utility for daily Salah timings,
+          Qibla direction, Hijri &amp; Bikrami calendars, Daily Hadith, and Tasbeeh counter. We
+          <strong>do not</strong> require user accounts, <strong>do not</strong> track your personal identity,
+          <strong>do not</strong> embed advertising SDKs, and <strong>do not</strong> sell or share your personal
+          data with any third parties.
+        </p>
+      </div>
+
+      <h2>1. Information We Process &amp; How It Is Used</h2>
+      <p>All core features of <strong>Prayer Times</strong> run locally on your Android device:</p>
+      <ul>
+        <li>
+          <strong>Location Data (Optional — Precise or Approximate):</strong> Used exclusively on your device
+          to compute accurate astronomical Salah timings, solar elevation, local magnetic declination, and the
+          Qibla bearing toward Makkah. Your coordinates are saved only in local on-device storage (Android DataStore)
+          and are never uploaded to external servers. You can also choose any city manually without granting GPS permission.
+        </li>
+        <li>
+          <strong>Device Sensors (Magnetometer, Accelerometer &amp; Gyroscope):</strong> Used in real time while
+          the Qibla screen is open to calculate compass heading, spirit-level tilt, and magnetic interference.
+          Sensor data is processed in memory only and is never stored or transmitted.
+        </li>
+        <li>
+          <strong>Local Preferences:</strong> Your calculation method, Asr juristic setting, local mosque Jamat
+          timings, Adhan alert settings, Daily Hadith language, and Tasbeeh counter progress are stored locally on your device.
+        </li>
+      </ul>
+
+      <h2>2. Device Permissions Explained</h2>
+      <div class="grid">
+        <div class="perm-card">
+          <div class="perm-title">ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION</div>
+          <div class="perm-desc">Calculates accurate daily prayer times, Qibla bearing, and regional calculation method locally on your device.</div>
+        </div>
+        <div class="perm-card">
+          <div class="perm-title">POST_NOTIFICATIONS &amp; SCHEDULE_EXACT_ALARM</div>
+          <div class="perm-desc">Delivers punctual Adhan prayer reminders and displays the optional 5-prayer quick-view notification panel.</div>
+        </div>
+        <div class="perm-card">
+          <div class="perm-title">RECEIVE_BOOT_COMPLETED</div>
+          <div class="perm-desc">Reschedules your enabled prayer alarms and updates the home screen widget after a device restart.</div>
+        </div>
+        <div class="perm-card">
+          <div class="perm-title">INTERNET &amp; ACCESS_NETWORK_STATE</div>
+          <div class="perm-desc">Used only for optional Hijri calendar date verification. All prayer times, Qibla compass, and Hadiths work 100% offline.</div>
+        </div>
+      </div>
+
+      <h2>3. Image Sharing</h2>
+      <p>
+        When you use the <strong>Share Timings &amp; Hadith</strong> feature, the app renders a PNG image card
+        locally in your device's temporary cache directory and shares it via Android's standard
+        <code>FileProvider</code> share sheet to the app you choose. The app does not access your personal photo library.
+      </p>
+
+      <h2>4. Third-Party Services, Analytics &amp; Advertising</h2>
+      <ul>
+        <li><strong>No Advertising:</strong> Prayer Times contains zero third-party ad networks or tracking SDKs.</li>
+        <li><strong>No Data Selling or Sharing:</strong> We do not sell, rent, or transfer user data to any third parties.</li>
+      </ul>
+
+      <h2>5. Data Retention &amp; Your Controls</h2>
+      <p>
+        All settings, saved locations, Jamat adjustments, and Tasbeeh counts reside locally on your device. You can
+        revoke Location or Notification permissions at any time in Android Settings, or erase all stored preferences by
+        clearing the app's storage or uninstalling the application.
+      </p>
+
+      <h2>6. Children’s Privacy</h2>
+      <p>
+        <strong>Prayer Times</strong> is a general-audience religious and educational utility suitable for all ages.
+        We do not knowingly collect personal information from children under 13 or from any other user.
+      </p>
+
+      <h2>7. Contact Us</h2>
+      <p>
+        If you have any questions about this Privacy Policy for <strong>Prayer Times</strong> (<code>com.timing.prayer</code>),
+        please contact us at:
+      </p>
+      <a class="btn" href="mailto:asmatullah9327@gmail.com">asmatullah9327@gmail.com</a>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Prayer Times</strong> (<code>com.timing.prayer</code>) &nbsp;·&nbsp; © 2026 All rights reserved.
+      </div>
+      <div class="footer-links">
+        <a href="https://sites.google.com/view/prayrtimings/home">Home</a>
+        <a href="https://sites.google.com/view/prayrtimings/Privacy">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions">Terms &amp; Conditions</a>
+        <a href="mailto:asmatullah9327@gmail.com">asmatullah9327@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

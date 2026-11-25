@@ -1,0 +1,58 @@
+====================================================================
+GOOGLE PLAY STORE LISTING — PRAYER TIMES (com.timing.prayer)
+====================================================================
+
+1. APP NAME (Max 30 characters)
+--------------------------------------------------------------------
+Prayer Times: Salah & Qibla
+(27 / 30 characters)
+
+
+2. SHORT DESCRIPTION (Max 80 characters)
+--------------------------------------------------------------------
+Offline Salah & Jamat times, Qibla compass, Daily Hadith, Tasbeeh & Calendar.
+(77 / 80 characters)
+
+
+3. FULL DESCRIPTION (Max 4000 characters)
+--------------------------------------------------------------------
+Prayer Times is an offline-first Islamic companion crafted for daily Salah timings, local mosque congregation (Jamat and Friday Jumu'ah) schedules, True-North Qibla direction, authentic multi-language Daily Hadiths, Digital Tasbeeh, and a triple Hijri, Gregorian, and Desi Bikrami calendar.
+
+Designed with a calm emerald and warm parchment aesthetic, every core feature works 100% offline with zero advertisements, no account sign-in, and complete privacy.
+
+KEY FEATURES
+
+• Accurate Offline Salah & Jamat Timings
+Calculate daily Fajr, Sunrise, Dhuhr, Asr, Maghrib, and Isha timings offline using high-precision astronomical solar algorithms. Customize your local mosque Jamat offset or fixed congregation time for each prayer, plus dedicated Friday Jumu'ah Jamat timings.
+
+• Global Calculation Authorities & Automatic Detection
+Automatically selects the recommended calculation method for your region or lets you choose manually from University of Islamic Sciences Karachi, Umm al-Qura (Makkah), Muslim World League (MWL), ISNA (North America), Egyptian General Authority, Dubai / UAE, Kuwait, Qatar, MUIS Singapore, and Presidency of Religious Affairs (Turkey Diyanet). Supports both Standard (Shafi'i, Maliki, Hanbali) and Hanafi Asr juristic settings.
+
+• Anti-Drift Qibla Compass with Spirit Level
+Find the exact great-circle bearing and distance to the Kaaba in Makkah. The compass cross-checks 9-axis sensor fusion against tilt-compensated magnetometer readings, displays live magnetic field strength in microteslas (µT) to warn you of metal or magnetic case interference, includes a Direct Magnetometer mode, and features a center spirit bubble level for peak accuracy.
+
+• Authentic Multi-Language Daily Hadith
+Read the same verified Hadith from Sahih al-Bukhari, Sahih Muslim, Jami` at-Tirmidhi, and Riyad as-Salihin across English, Arabic (العربية), Urdu (اردو), and Hindi (हिन्दी) with authentic Nastaliq and Naskh typography. Tap the refresh button anytime to explore additional verified narrations.
+
+• Shareable Salah, Hadith & Jumu'ah Mubarak Cards
+Create high-resolution prayer timetable and Daily Hadith image cards in Mosque Arch, Golden Crescent, or Dawn Horizon themes to share with family and community on WhatsApp or social media—complete with an automatic Jumu'ah Mubarak banner on Fridays.
+
+• Triple Calendar: Hijri, Gregorian & Desi Bikrami
+Browse full monthly prayer timetables in interactive Grid or Table view. Displays Gregorian dates alongside regional Hijri lunar dates (Umm al-Qura and South Asian Ruet-e-Hilal moon-sighting support with ±2 day manual adjustment) and traditional Desi / Punjabi Bikrami solar dates.
+
+• Customizable Adhan Alerts, Persistent Panel & 4x2 Widget
+Set per-prayer Adhan notifications (Makkah Hijaz, Madinah Dawn, Fajr Special, Gentle Chime, or Silent) at prayer time or 5–30 minutes early. Enable the optional persistent 5-prayer notification bar or pin the 4x2 Home Screen Widget for one-glance daily schedules.
+
+• Tactile Digital Tasbeeh Counter
+Track your post-Salah Dhikr with 33, 99, 100, or 1000 target cycles, gentle haptic feedback, Arabic and transliterated phrases, and automatic daily streak tracking.
+
+PRIVACY & OFFLINE RELIABILITY
+• Works offline anywhere in the world with built-in city search, manual coordinates, or one-tap GPS.
+• No user accounts, no third-party advertising networks, and no personal data selling or tracking.
+
+
+4. GRAPHIC ASSETS GENERATED IN THIS PROJECT
+--------------------------------------------------------------------
+• App Icon (512 x 512 px PNG):     /play-store-assets/app-icon-512x512.png
+• Feature Graphic (1024 x 500 PNG): /play-store-assets/feature-graphic-1024x500.png
+• Privacy Policy URL:               https://sites.google.com/view/prayrtimings/Privacy

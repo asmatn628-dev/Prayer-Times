@@ -660,6 +660,10 @@ private fun ShareCardLivePreview(
               HadithLanguage.ARABIC -> 23.sp
               else -> 18.sp
             }
+          val paragraphTextDir =
+            if (isRtl) androidx.compose.ui.text.style.TextDirection.Rtl
+            else androidx.compose.ui.text.style.TextDirection.Ltr
+
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = Color.Black.copy(alpha = 0.34f),
@@ -683,8 +687,10 @@ private fun ShareCardLivePreview(
                         fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
                         fontSize = 11.sp,
                         lineHeight = 20.sp,
+                        textDirection = paragraphTextDir,
                       ),
                     color = Color.White.copy(alpha = 0.78f),
+                    textAlign = TextAlign.Left,
                   )
                   Text(
                     text = hadith.language.sectionTitle,
@@ -693,9 +699,11 @@ private fun ShareCardLivePreview(
                         fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
                         fontSize = 12.sp,
                         lineHeight = 22.sp,
+                        textDirection = paragraphTextDir,
                       ),
                     fontWeight = FontWeight.Bold,
                     color = gold,
+                    textAlign = TextAlign.Right,
                   )
                 } else {
                   Text(
@@ -705,9 +713,11 @@ private fun ShareCardLivePreview(
                         fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
                         fontSize = 10.sp,
                         lineHeight = 16.sp,
+                        textDirection = paragraphTextDir,
                       ),
                     fontWeight = FontWeight.Bold,
                     color = gold,
+                    textAlign = TextAlign.Left,
                   )
                   Text(
                     text = hadith.reference,
@@ -716,8 +726,10 @@ private fun ShareCardLivePreview(
                         fontFamily = hadithFont ?: MaterialTheme.typography.labelSmall.fontFamily,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
+                        textDirection = paragraphTextDir,
                       ),
                     color = Color.White.copy(alpha = 0.78f),
+                    textAlign = TextAlign.Right,
                   )
                 }
               }
@@ -728,12 +740,13 @@ private fun ShareCardLivePreview(
                     fontFamily = hadithFont ?: MaterialTheme.typography.bodySmall.fontFamily,
                     fontSize = if (isRtl) 13.sp else 12.sp,
                     lineHeight = hadithLineHeight,
+                    textDirection = paragraphTextDir,
                     fontStyle =
                       if (isRtl || hadith.language == HadithLanguage.HINDI) FontStyle.Normal
                       else FontStyle.Italic,
                   ),
                 color = Color.White.copy(alpha = 0.94f),
-                textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
+                textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),

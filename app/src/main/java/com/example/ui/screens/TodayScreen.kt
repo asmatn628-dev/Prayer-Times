@@ -147,6 +147,7 @@ fun TodayScreen(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
               )
               Spacer(modifier = Modifier.width(8.dp))
               Surface(
@@ -170,6 +171,8 @@ fun TodayScreen(
                     text = if (settings.location.isGps) "GPS" else "Offline",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
                   )
                 }
               }
@@ -265,7 +268,12 @@ fun TodayScreen(
                   Spacer(modifier = Modifier.height(2.dp))
                   Text(
                     text = formatArabicUrduMonthAnnotated(uiState.todayHijriArabicMonth),
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, lineHeight = 26.sp),
+                    style =
+                      MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 26.sp,
+                        textDirection = androidx.compose.ui.text.style.TextDirection.Rtl,
+                      ),
                     color = sanctuaryColors.goldAccent.copy(alpha = 0.92f),
                     modifier = Modifier.testTag("dashboard_hijri_arabic_urdu"),
                   )
@@ -515,17 +523,19 @@ fun TodayScreen(
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Quick Panel",
+                  text = "Top Bar",
                   style = MaterialTheme.typography.titleSmall,
                   color = MaterialTheme.colorScheme.onSurface,
                   maxLines = 1,
+                  softWrap = false,
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = if (settings.persistentPanelEnabled) "Pinned" else "Shade off",
+                  text = if (settings.persistentPanelEnabled) "Pinned" else "Off",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 1,
+                  softWrap = false,
                 )
               }
               Switch(
@@ -711,70 +721,93 @@ private fun DailyHadithDashboardCard(
       modifier = Modifier.fillMaxWidth().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+      val contentLayoutDir =
+        if (isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl
+        else androidx.compose.ui.unit.LayoutDirection.Ltr
+      val paragraphTextDir =
+        if (isRtl) androidx.compose.ui.text.style.TextDirection.Rtl
+        else androidx.compose.ui.text.style.TextDirection.Ltr
+
+      androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides contentLayoutDir
       ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = hadith.language.sectionTitle,
+                style =
+                  MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = hadithFont ?: MaterialTheme.typography.labelLarge.fontFamily,
+                    fontSize = if (isRtl) 15.sp else 12.sp,
+                    lineHeight = if (hadith.language == HadithLanguage.URDU) 26.sp else 18.sp,
+                    textDirection = paragraphTextDir,
+                  ),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign =
+                  if (isRtl) androidx.compose.ui.text.style.TextAlign.Right
+                  else androidx.compose.ui.text.style.TextAlign.Left,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+            IconButton(
+              onClick = onRefreshHadith,
+              enabled = !uiState.isRefreshingHadith,
+              modifier = Modifier.size(48.dp).testTag("today_refresh_hadith_button"),
+            ) {
+              if (uiState.isRefreshingHadith) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+              } else {
+                Icon(
+                  imageVector = Icons.Outlined.Refresh,
+                  contentDescription = "Change to another Hadith",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+            }
+          }
+
           Text(
-            text = hadith.language.sectionTitle,
+            text = if (isRtl) hadith.text else "“${hadith.text}”",
             style =
-              MaterialTheme.typography.labelLarge.copy(
-                fontFamily = hadithFont ?: MaterialTheme.typography.labelLarge.fontFamily,
-                fontSize = if (isRtl) 14.sp else 12.sp,
-                lineHeight = if (hadith.language == HadithLanguage.URDU) 24.sp else 18.sp,
+              MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = hadithFont ?: MaterialTheme.typography.bodyMedium.fontFamily,
+                fontSize = if (isRtl) 16.sp else 14.sp,
+                lineHeight = hadithLineHeight,
+                textDirection = paragraphTextDir,
               ),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign =
+              if (isRtl) androidx.compose.ui.text.style.TextAlign.Right
+              else androidx.compose.ui.text.style.TextAlign.Left,
+            modifier = Modifier.fillMaxWidth().testTag("today_hadith_text"),
+          )
+
+          Text(
+            text = "— ${hadith.reference}",
+            style =
+              MaterialTheme.typography.labelMedium.copy(
+                fontFamily = hadithFont ?: MaterialTheme.typography.labelMedium.fontFamily,
+                fontSize = if (isRtl) 13.sp else 12.sp,
+                lineHeight = if (hadith.language == HadithLanguage.URDU) 24.sp else 16.sp,
+                textDirection = paragraphTextDir,
+              ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign =
+              if (isRtl) androidx.compose.ui.text.style.TextAlign.Right
+              else androidx.compose.ui.text.style.TextAlign.Right,
+            modifier = Modifier.fillMaxWidth().testTag("today_hadith_reference"),
           )
         }
-        IconButton(
-          onClick = onRefreshHadith,
-          enabled = !uiState.isRefreshingHadith,
-          modifier = Modifier.size(48.dp).testTag("today_refresh_hadith_button"),
-        ) {
-          if (uiState.isRefreshingHadith) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-          } else {
-            Icon(
-              imageVector = Icons.Outlined.Refresh,
-              contentDescription = "Change to another Hadith",
-              tint = MaterialTheme.colorScheme.primary,
-            )
-          }
-        }
       }
-
-      Text(
-        text = if (isRtl) hadith.text else "“${hadith.text}”",
-        style =
-          MaterialTheme.typography.bodyMedium.copy(
-            fontFamily = hadithFont ?: MaterialTheme.typography.bodyMedium.fontFamily,
-            fontSize = if (isRtl) 16.sp else 14.sp,
-            lineHeight = hadithLineHeight,
-          ),
-        color = MaterialTheme.colorScheme.onSurface,
-        textAlign =
-          if (isRtl) androidx.compose.ui.text.style.TextAlign.End
-          else androidx.compose.ui.text.style.TextAlign.Start,
-        modifier = Modifier.fillMaxWidth().testTag("today_hadith_text"),
-      )
-
-      Text(
-        text = "— ${hadith.reference}",
-        style =
-          MaterialTheme.typography.labelMedium.copy(
-            fontFamily = hadithFont ?: MaterialTheme.typography.labelMedium.fontFamily,
-            fontSize = if (isRtl) 13.sp else 12.sp,
-            lineHeight = if (hadith.language == HadithLanguage.URDU) 22.sp else 16.sp,
-          ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign =
-          if (isRtl) androidx.compose.ui.text.style.TextAlign.Start
-          else androidx.compose.ui.text.style.TextAlign.End,
-        modifier = Modifier.fillMaxWidth().testTag("today_hadith_reference"),
-      )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 

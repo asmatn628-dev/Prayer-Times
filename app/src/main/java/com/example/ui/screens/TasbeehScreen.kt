@@ -201,9 +201,11 @@ fun TasbeehScreen(
                   fontFamily = ArabicFontFamily,
                   fontSize = 32.sp,
                   lineHeight = 50.sp,
+                  textDirection = androidx.compose.ui.text.style.TextDirection.Rtl,
                 ),
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -211,6 +213,7 @@ fun TasbeehScreen(
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onSurface,
               textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -218,6 +221,7 @@ fun TasbeehScreen(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
         }

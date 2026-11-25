@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prayer Times — Accurate Offline Salah, Qibla, Hadith & Hijri Calendar</title>
+  <meta name="description" content="Prayer Times (com.timing.prayer) — 100% offline-capable Islamic prayer times, local mosque Jamat & Jumu'ah schedule, anti-drift Qibla compass, multi-language Daily Hadith, and Hijri & Desi Bikrami calendar." />
+  <style>
+    :root {
+      --bg: #FAF7F0;
+      --surface: #F2ECE1;
+      --surface-bright: #FFFFFF;
+      --border: #D5CEC0;
+      --emerald: #0F4C3A;
+      --emerald-deep: #07291E;
+      --emerald-soft: #CFE8DD;
+      --gold: #C89B3C;
+      --gold-soft: #F5EBD4;
+      --text: #171C19;
+      --muted: #4E5651;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.65;
+    }
+    /* Navbar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background-color: rgba(250, 247, 240, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--emerald);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--emerald), var(--emerald-deep));
+      color: var(--gold);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      transition: background-color 0.2s, color 0.2s;
+    }
+    .nav-links a:hover {
+      background-color: var(--surface);
+      color: var(--emerald);
+    }
+    .nav-links a.active {
+      background-color: var(--emerald);
+      color: #FFFFFF;
+    }
+
+    /* Hero */
+    .hero {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 64px 20px 48px;
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 36px;
+      align-items: center;
+    }
+    @media (max-width: 820px) {
+      .hero { grid-template-columns: 1fr; padding: 40px 20px 32px; }
+    }
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--emerald-soft);
+      color: var(--emerald-deep);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-bottom: 16px;
+    }
+    .hero h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 46px;
+      line-height: 1.15;
+      color: var(--emerald);
+      margin: 0 0 16px 0;
+    }
+    .hero p {
+      font-size: 17px;
+      color: var(--muted);
+      margin: 0 0 28px 0;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--emerald);
+      color: #FFFFFF;
+      text-decoration: none;
+      padding: 13px 24px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 15px;
+      box-shadow: 0 8px 20px rgba(15, 76, 58, 0.2);
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--surface);
+      color: var(--emerald);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      padding: 13px 22px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 15px;
+    }
+
+    /* Preview Card */
+    .preview-card {
+      background: linear-gradient(160deg, var(--emerald-deep), var(--emerald));
+      color: #FFFFFF;
+      border-radius: 26px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 44px rgba(7, 41, 30, 0.24);
+      border: 1px solid rgba(200, 155, 60, 0.35);
+    }
+    .preview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      padding-bottom: 14px;
+      margin-bottom: 16px;
+    }
+    .preview-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      color: #F6E7C1;
+      margin: 0;
+    }
+    .preview-sub {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.78);
+    }
+    .prayer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .prayer-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    .prayer-item.jumuah {
+      background: rgba(200, 155, 60, 0.22);
+      border: 1px solid rgba(200, 155, 60, 0.55);
+      color: #F6E7C1;
+      font-weight: 600;
+    }
+    .time-mono {
+      font-family: monospace;
+      font-weight: 700;
+      font-size: 14.5px;
+    }
+
+    /* Features Grid */
+    .section {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 36px 20px 56px;
+    }
+    .section-header {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 36px;
+    }
+    .section-header h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 34px;
+      color: var(--emerald);
+      margin: 0 0 10px 0;
+    }
+    .section-header p {
+      color: var(--muted);
+      margin: 0;
+      font-size: 16px;
+    }
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 20px;
+    }
+    .feature-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+    }
+    .feature-badge {
+      display: inline-block;
+      background-color: var(--gold-soft);
+      color: #6E5015;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
+    .feature-card h3 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      color: var(--emerald);
+      margin: 0 0 8px 0;
+    }
+    .feature-card p {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    /* Trust Banner */
+    .trust-banner {
+      max-width: 1040px;
+      margin: 0 auto 56px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--emerald);
+      border-radius: 20px;
+      padding: 28px 32px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .trust-banner h3 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 24px;
+      color: var(--emerald);
+      margin: 0 0 6px 0;
+    }
+    .trust-banner p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    /* Footer */
+    .footer {
+      border-top: 1px solid var(--border);
+      background-color: var(--surface);
+      padding: 32px 20px;
+    }
+    .footer-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .footer-links a {
+      color: var(--emerald);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="https://sites.google.com/view/prayrtimings/home" class="brand">
+        <span class="brand-icon">☽</span>
+        <span>Prayer Times</span>
+      </a>
+      <nav class="nav-links">
+        <a href="https://sites.google.com/view/prayrtimings/home" class="active">Home</a>
+        <a href="https://sites.google.com/view/prayrtimings/Privacy">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions">Terms &amp; Conditions</a>
+        <a href="mailto:asmatullah9327@gmail.com">Contact</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div>
+      <div class="pill-badge">100% OFFLINE-CAPABLE · ZERO ADS · NO TRACKING</div>
+      <h1>Sacred Daylight Sanctuary for Your Daily Salah</h1>
+      <p>
+        <strong>Prayer Times</strong> (<code>com.timing.prayer</code>) brings high-precision astronomical
+        Salah timings, customizable local mosque Jamat &amp; Friday Jumu&rsquo;ah schedules, an anti-drift
+        Qibla compass with live magnetic interference detection, authentic multi-language Daily Hadiths,
+        and a dual Hijri &amp; Desi Bikrami calendar to your Android device.
+      </p>
+      <div class="cta-row">
+        <a href="https://sites.google.com/view/prayrtimings/Privacy" class="btn-primary">Read Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions" class="btn-secondary">Terms &amp; Conditions</a>
+      </div>
+    </div>
+
+    <div class="preview-card" aria-label="App Schedule Preview">
+      <div class="preview-header">
+        <div>
+          <h2 class="preview-title">Today&rsquo;s Salah &amp; Jamat</h2>
+          <div class="preview-sub">15 Jumada al-Thani 1448 AH · 12 Maghar 2083 BK</div>
+        </div>
+        <div class="preview-sub">Jumu&rsquo;ah Mubarak</div>
+      </div>
+      <div class="prayer-list">
+        <div class="prayer-item">
+          <span>Fajr · الفجر</span>
+          <span class="time-mono">05:29 AM · Jamat 05:49</span>
+        </div>
+        <div class="prayer-item">
+          <span>Dhuhr · الظهر</span>
+          <span class="time-mono">12:11 PM · Jamat 12:30</span>
+        </div>
+        <div class="prayer-item jumuah">
+          <span>Jumu&rsquo;ah (Friday) · الجمعة</span>
+          <span class="time-mono">Jamat 01:30 PM</span>
+        </div>
+        <div class="prayer-item">
+          <span>Asr · العصر</span>
+          <span class="time-mono">03:44 PM · Jamat 04:00</span>
+        </div>
+        <div class="prayer-item">
+          <span>Maghrib · المغرب</span>
+          <span class="time-mono">05:26 PM · Jamat 05:26</span>
+        </div>
+        <div class="prayer-item">
+          <span>Isha · العشاء</span>
+          <span class="time-mono">06:44 PM · Jamat 07:00</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Core Features Section -->
+  <section class="section">
+    <div class="section-header">
+      <h2>Crafted for Accuracy, Clarity &amp; Peace of Mind</h2>
+      <p>Every feature works offline with zero user accounts or invasive tracking.</p>
+    </div>
+
+    <div class="features-grid">
+      <div class="feature-card">
+        <span class="feature-badge">ASTRONOMICAL PRECISION</span>
+        <h3>Offline Salah &amp; Jumu&rsquo;ah Jamat</h3>
+        <p>
+          Supports Karachi, Umm al-Qura, MWL, ISNA, Egyptian, Dubai, Kuwait, Qatar, Singapore, and Turkey Diyanet
+          authorities with automatic regional detection, Shafi&rsquo;i &amp; Hanafi Asr, and one-tap local mosque
+          Jamat &amp; Friday Jumu&rsquo;ah timing selection.
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-badge">ANTI-DRIFT SENSOR FUSION</span>
+        <h3>True-North Qibla Compass</h3>
+        <p>
+          Cross-checks 9-axis gyroscope rotation vectors against tilt-compensated magnetometer readings,
+          measures live magnetic field strength in microteslas (µT) to warn against metal/case interference,
+          and includes a Direct Magnetometer mode and built-in spirit bubble level.
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-badge">100% AUTHENTIC SOURCES</span>
+        <h3>Multi-Language Daily Hadith</h3>
+        <p>
+          Displays the exact same verified Hadith from Sahih al-Bukhari, Sahih Muslim, and Riyad as-Salihin
+          simultaneously across English, Arabic (العربية), Urdu (اردو), and Hindi (हिन्दी) with instant
+          refresh to explore additional authentic narrations.
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-badge">WHATSAPP &amp; SOCIAL READY</span>
+        <h3>Shareable Timings &amp; Jumu&rsquo;ah Cards</h3>
+        <p>
+          Generate high-resolution Mosque Arch, Golden Crescent, or Dawn Horizon cards featuring your city&rsquo;s
+          Salah &amp; Jamat schedule, Daily Hadith, and an automatic Friday <em>Jumu&rsquo;ah Mubarak</em> banner.
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-badge">TRIPLE CALENDAR</span>
+        <h3>Hijri, Gregorian &amp; Desi Bikrami</h3>
+        <p>
+          Monthly timetable in Grid and Table views combining Gregorian dates, regional Hijri dates
+          (Umm al-Qura &amp; South Asian moon-sighting support with ±2 day adjustment), and traditional
+          Desi/Punjabi Bikrami solar dates (Chet, Vaisakh, Maghar, Poh).
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <span class="feature-badge">ADHAN &amp; WIDGET</span>
+        <h3>Punctual Adhan Alerts &amp; 4×2 Widget</h3>
+        <p>
+          Customizable per-prayer Adhan audio (Makkah Hijaz, Madinah Dawn, Fajr Special, Gentle Chime),
+          an optional persistent 5-prayer notification bar, a tactile 33/99/100 Tasbeeh counter, and a
+          4×2 home screen widget.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Privacy Commitment Banner -->
+  <div style="padding: 0 20px;">
+    <div class="trust-banner">
+      <div style="max-width: 640px;">
+        <h3>Your Privacy Is Respected</h3>
+        <p>
+          Prayer Times stores your location and preferences strictly on your device. We never collect personal
+          data, never require sign-in, and never display advertisements.
+        </p>
+      </div>
+      <div class="cta-row">
+        <a href="https://sites.google.com/view/prayrtimings/Privacy" class="btn-primary">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions" class="btn-secondary">Terms of Use</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Prayer Times</strong> (<code>com.timing.prayer</code>) &nbsp;·&nbsp; © 2026 All rights reserved.
+      </div>
+      <div class="footer-links">
+        <a href="https://sites.google.com/view/prayrtimings/home">Home</a>
+        <a href="https://sites.google.com/view/prayrtimings/Privacy">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions">Terms &amp; Conditions</a>
+        <a href="mailto:asmatullah9327@gmail.com">asmatullah9327@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

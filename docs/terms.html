@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terms &amp; Conditions — Prayer Times (com.timing.prayer)</title>
+  <meta name="description" content="Official Terms and Conditions of Use for Prayer Times (com.timing.prayer) Android application." />
+  <style>
+    :root {
+      --bg: #FAF7F0;
+      --surface: #F2ECE1;
+      --border: #D5CEC0;
+      --emerald: #0F4C3A;
+      --emerald-deep: #07291E;
+      --emerald-soft: #CFE8DD;
+      --gold: #C89B3C;
+      --text: #171C19;
+      --muted: #4E5651;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.65;
+    }
+    /* Navbar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background-color: rgba(250, 247, 240, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--emerald);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--emerald), var(--emerald-deep));
+      color: var(--gold);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      transition: background-color 0.2s, color 0.2s;
+    }
+    .nav-links a:hover {
+      background-color: var(--surface);
+      color: var(--emerald);
+    }
+    .nav-links a.active {
+      background-color: var(--emerald);
+      color: #FFFFFF;
+    }
+
+    /* Main Content */
+    .page-wrap {
+      padding: 40px 16px 72px;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 40px 32px;
+      box-shadow: 0 12px 36px rgba(15, 76, 58, 0.08);
+    }
+    .badge {
+      display: inline-block;
+      background-color: var(--emerald-soft);
+      color: var(--emerald-deep);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 36px;
+      color: var(--emerald);
+      margin: 0 0 8px 0;
+      line-height: 1.2;
+    }
+    .meta {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0 0 28px 0;
+    }
+    .summary-card {
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--emerald);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 28px;
+    }
+    .summary-card h2 {
+      font-size: 17px;
+      color: var(--emerald);
+      margin: 0 0 8px 0;
+      border: none;
+      padding: 0;
+    }
+    h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 23px;
+      color: var(--emerald);
+      margin: 26px 0 10px 0;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    ul {
+      padding-left: 20px;
+      margin: 10px 0;
+    }
+    li { margin-bottom: 10px; }
+    .btn {
+      display: inline-block;
+      background-color: var(--emerald);
+      color: #ffffff;
+      text-decoration: none;
+      padding: 10px 20px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    /* Footer */
+    .footer {
+      border-top: 1px solid var(--border);
+      background-color: var(--surface);
+      padding: 32px 20px;
+    }
+    .footer-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .footer-links a {
+      color: var(--emerald);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="https://sites.google.com/view/prayrtimings/home" class="brand">
+        <span class="brand-icon">☽</span>
+        <span>Prayer Times</span>
+      </a>
+      <nav class="nav-links">
+        <a href="https://sites.google.com/view/prayrtimings/home">Home</a>
+        <a href="https://sites.google.com/view/prayrtimings/Privacy">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions" class="active">Terms &amp; Conditions</a>
+        <a href="mailto:asmatullah9327@gmail.com">Contact</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <div class="container">
+      <div class="badge">USER AGREEMENT &amp; TERMS OF USE</div>
+      <h1>Terms &amp; Conditions — Prayer Times</h1>
+      <p class="meta">
+        <strong>Package ID:</strong> <code>com.timing.prayer</code> &nbsp;·&nbsp;
+        <strong>Effective Date:</strong> November 25, 2026
+      </p>
+
+      <div class="summary-card">
+        <h2>Agreement Overview</h2>
+        <p style="margin:0;">
+          By downloading, installing, or using the <strong>Prayer Times</strong> Android application
+          (<code>com.timing.prayer</code>), you agree to these Terms &amp; Conditions. Please read them
+          carefully before using the application.
+        </p>
+      </div>
+
+      <h2>1. Purpose &amp; License of the Application</h2>
+      <p>
+        <strong>Prayer Times</strong> grants you a personal, non-exclusive, non-transferable, revocable
+        license to use the application for non-commercial, personal, religious, and educational purposes,
+        including viewing daily Salah and Jamat timings, determining Qibla bearing, reading authentic Daily
+        Hadiths, tracking Dhikr via the Tasbeeh counter, and consulting the Hijri and Bikrami calendars.
+      </p>
+
+      <h2>2. Astronomical Calculations, Hijri Sighting &amp; Compass Accuracy</h2>
+      <ul>
+        <li>
+          <strong>Prayer &amp; Fasting Timings:</strong> Salah, Sunrise, Suhoor, and Iftar timings are computed
+          using standard astronomical solar-angle formulas for major global authorities (Karachi, Umm al-Qura,
+          MWL, ISNA, Egyptian, Dubai, Kuwait, Qatar, Singapore, and Diyanet). Due to local atmospheric
+          refraction, elevation, or local mosque conventions, we recommend adding a small precautionary margin
+          (e.g., 1–2 minutes) and verifying congregation (Jamat &amp; Jumu&rsquo;ah) timings with your local mosque.
+        </li>
+        <li>
+          <strong>Hijri Moon Sighting:</strong> Islamic lunar month dates may vary by ±1–2 days depending on
+          announcements by your regional Ruet-e-Hilal or moon-sighting committee. The app provides a built-in
+          ±2 day Hijri offset setting so you can align dates with your local authority.
+        </li>
+        <li>
+          <strong>Qibla Compass Hardware Limitations:</strong> Qibla compass accuracy depends on your mobile
+          device&rsquo;s built-in magnetometer and accelerometer sensors. Metallic objects, magnetic phone cases,
+          reinforced concrete, and electronic equipment can cause magnetic interference. Always calibrate your
+          device using a figure-8 motion away from metal and keep the device flat using the on-screen bubble level.
+        </li>
+      </ul>
+
+      <h2>3. Authentic Hadith Content &amp; Share Cards</h2>
+      <p>
+        All Daily Hadiths bundled in the application are sourced from authentic canonical collections
+        (including <em>Sahih al-Bukhari</em>, <em>Sahih Muslim</em>, <em>Jami` at-Tirmidhi</em>, and
+        <em>Riyad as-Salihin</em>) with translations provided in English, Arabic, Urdu, and Hindi. You are
+        encouraged to share generated Salah &amp; Hadith cards respectfully and unaltered.
+      </p>
+
+      <h2>4. Acceptable Use</h2>
+      <p>You agree not to:</p>
+      <ul>
+        <li>Reverse-engineer, decompile, modify, or redistribute the compiled application binary for commercial resale.</li>
+        <li>Misrepresent or alter authentic Hadith citations when sharing generated images from the app.</li>
+        <li>Use the application in any manner that violates applicable local or international laws.</li>
+      </ul>
+
+      <h2>5. Disclaimer of Warranties &amp; Limitation of Liability</h2>
+      <p>
+        <strong>Prayer Times</strong> is provided on an <em>&ldquo;AS IS&rdquo;</em> and <em>&ldquo;AS AVAILABLE&rdquo;</em>
+        basis without warranties of any kind. While every effort is made to ensure astronomical and textual
+        accuracy, the developer shall not be held liable for missed alarms caused by Android battery-optimization
+        restrictions, device Do Not Disturb settings, GPS signal unavailability, or hardware magnetometer drift.
+      </p>
+
+      <h2>6. Updates &amp; Modifications</h2>
+      <p>
+        We may update the application or revise these Terms &amp; Conditions periodically to improve accuracy,
+        compatibility, or legal compliance. Continued use of the application after updates constitutes acceptance
+        of the revised terms.
+      </p>
+
+      <h2>7. Contact Information</h2>
+      <p>
+        For questions, feedback, or support regarding these Terms &amp; Conditions or the
+        <strong>Prayer Times</strong> application (<code>com.timing.prayer</code>), please contact:
+      </p>
+      <a class="btn" href="mailto:asmatullah9327@gmail.com">asmatullah9327@gmail.com</a>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Prayer Times</strong> (<code>com.timing.prayer</code>) &nbsp;·&nbsp; © 2026 All rights reserved.
+      </div>
+      <div class="footer-links">
+        <a href="https://sites.google.com/view/prayrtimings/home">Home</a>
+        <a href="https://sites.google.com/view/prayrtimings/Privacy">Privacy Policy</a>
+        <a href="https://sites.google.com/view/prayrtimings/terms-conditions">Terms &amp; Conditions</a>
+        <a href="mailto:asmatullah9327@gmail.com">asmatullah9327@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>
