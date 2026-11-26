@@ -251,7 +251,7 @@ object PrayerNotificationManager {
     val ishaStr = PrayerTimeCalculator.formatMinutes(today.ishaMinutes, settings.use24HourFormat)
 
     val cityHijriHeader = "${settings.location.cityName} · ${today.hijriDateText}"
-    val currentText = "Current: ${currentPrayer.displayName}"
+    val currentText = currentPrayer?.let { "Current: ${it.displayName}" } ?: ""
     val nextText = "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $nextRemaining)"
     val jamatText =
       if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
@@ -264,6 +264,10 @@ object PrayerNotificationManager {
       RemoteViews(context.packageName, R.layout.notification_prayer_panel_collapsed).apply {
         setTextViewText(R.id.notif_collapsed_city_hijri, cityHijriHeader)
         setTextViewText(R.id.notif_collapsed_current, currentText)
+        setViewVisibility(
+          R.id.notif_collapsed_current,
+          if (currentPrayer != null) View.VISIBLE else View.GONE,
+        )
         setTextViewText(R.id.notif_collapsed_next, nextText)
         setTextViewText(R.id.notif_collapsed_jamat, jamatText)
         setViewVisibility(
@@ -276,6 +280,10 @@ object PrayerNotificationManager {
       RemoteViews(context.packageName, R.layout.notification_prayer_panel).apply {
         setTextViewText(R.id.notif_city, cityHijriHeader)
         setTextViewText(R.id.notif_current, currentText)
+        setViewVisibility(
+          R.id.notif_current,
+          if (currentPrayer != null) View.VISIBLE else View.GONE,
+        )
         setTextViewText(R.id.notif_next, nextText)
         setTextViewText(R.id.notif_jamat, jamatText)
         setViewVisibility(
@@ -317,12 +325,13 @@ object PrayerNotificationManager {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val fallbackContentText =
-      if (settings.showJamatTimings) {
-        "$currentText · $nextText · $jamatText"
-      } else {
-        "$currentText · $nextText"
+    val fallbackParts =
+      buildList {
+        if (currentText.isNotBlank()) add(currentText)
+        add(nextText)
+        if (settings.showJamatTimings) add(jamatText)
       }
+    val fallbackContentText = fallbackParts.joinToString(" · ")
 
     val notification =
       NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)

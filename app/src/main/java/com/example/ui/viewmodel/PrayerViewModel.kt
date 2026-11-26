@@ -62,13 +62,14 @@ data class PrayerUiState(
   val nowEpochMillis: Long = System.currentTimeMillis(),
   val todaySchedule: DailyPrayerSchedule? = null,
   val tomorrowSchedule: DailyPrayerSchedule? = null,
-  val currentPrayer: PrayerType = PrayerType.FAJR,
+  val currentPrayer: PrayerType? = null,
   val nextPrayer: NextPrayerInfo? = null,
   val countdownText: String = "00:00:00",
   val activeOrNextJamat: JamatInfo? = null,
   val jamatCountdownText: String = "00:00:00",
   val prayerWindowProgress: Float = 0f,
   val gregorianDateText: String = "",
+  val cityLocalTimeText: String = "",
   val todayHijriDisplay: String = "",
   val todayHijriArabicMonth: String = "",
   val todayHijriRegionLabel: String = "",
@@ -261,6 +262,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             timeZoneId = settings.location.timeZoneId,
           )
         val dateFmt = SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault()).apply { timeZone = tz }
+        val localTimeFmt =
+          SimpleDateFormat(if (settings.use24HourFormat) "HH:mm" else "h:mm a", Locale.US).apply {
+            timeZone = tz
+          }
 
         val activeHijri =
           when {
@@ -340,6 +345,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           jamatCountdownText = jamatCountdown,
           prayerWindowProgress = windowProgress,
           gregorianDateText = dateFmt.format(todayCal.time),
+          cityLocalTimeText = localTimeFmt.format(todayCal.time),
           todayHijriDisplay = activeHijri?.formattedDate ?: today.hijriDateText,
           todayHijriArabicMonth = activeHijri?.arabicMonth?.ifBlank { offlineHijriArabicMonth } ?: offlineHijriArabicMonth,
           todayHijriRegionLabel = activeHijri?.regionLabel?.ifBlank { defaultRegionLabel } ?: defaultRegionLabel,
@@ -376,16 +382,21 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
     viewModelScope.launch {
       uiState
-        .combine(MutableStateFlow(Unit)) { state, _ ->
-          val minuteBucket = state.nowEpochMillis / 60_000L
-          Triple(state.settings, state.currentPrayer to state.nextPrayer?.prayerType, minuteBucket)
-        }
+        .combine(MutableStateFlow(Unit)) { state, _ -> state }
         .distinctUntilChanged { old, new ->
-          old.second == new.second && old.third == new.third
+          (old.todaySchedule == null && new.todaySchedule == null) ||
+            (old.todaySchedule != null &&
+              new.todaySchedule != null &&
+              old.settings == new.settings &&
+              old.currentPrayer == new.currentPrayer &&
+              old.nextPrayer?.prayerType == new.nextPrayer?.prayerType &&
+              (old.nowEpochMillis / 60_000L) == (new.nowEpochMillis / 60_000L))
         }
-        .collect { (settings, _, _) ->
-          PrayerNotificationManager.updatePersistentPanel(appContext, settings)
-          PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+        .collect { state ->
+          if (state.todaySchedule != null) {
+            PrayerNotificationManager.updatePersistentPanel(appContext, state.settings)
+            PrayerWidgetProvider.updateAllWidgets(appContext, state.settings)
+          }
         }
     }
     viewModelScope.launch {

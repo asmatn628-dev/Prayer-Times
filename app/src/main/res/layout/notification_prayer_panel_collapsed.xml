@@ -33,10 +33,11 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Current: Fajr"
+            android:text=""
             android:textColor="@color/notif_accent"
             android:textSize="11.5sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout

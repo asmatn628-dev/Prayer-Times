@@ -402,4 +402,56 @@ class PrayerCalculatorUnitTest {
     assertEquals(false, weekdayDhuhrJamat.useFixedTime)
     assertEquals(15, weekdayDhuhrJamat.offsetMinutes)
   }
+
+  @Test
+  fun `fajr is current before sunrise only and clears as soon as sunrise starts`() {
+    val tzId = "Asia/Karachi"
+    val tz = java.util.TimeZone.getTimeZone(tzId)
+    val schedule =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 26,
+        latitude = 29.1036,
+        longitude = 70.3297,
+        timeZoneId = tzId,
+        method = CalculationMethod.KARACHI,
+        asrMethod = AsrJuristicMethod.HANAFI,
+        highLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
+      )
+    val fajrMillis = PrayerTimeCalculator.prayerEpochMillis(schedule, com.example.model.PrayerType.FAJR, tz)
+    val sunriseMillis = PrayerTimeCalculator.prayerEpochMillis(schedule, com.example.model.PrayerType.SUNRISE, tz)
+    val dhuhrMillis = PrayerTimeCalculator.prayerEpochMillis(schedule, com.example.model.PrayerType.DHUHR, tz)
+
+    // Before Fajr -> Isha
+    assertEquals(
+      com.example.model.PrayerType.ISHA,
+      PrayerTimeCalculator.findCurrentPrayer(fajrMillis - 60_000L, schedule, tzId),
+    )
+    // At Fajr start -> Fajr
+    assertEquals(
+      com.example.model.PrayerType.FAJR,
+      PrayerTimeCalculator.findCurrentPrayer(fajrMillis, schedule, tzId),
+    )
+    // 1 second before Sunrise -> still Fajr
+    assertEquals(
+      com.example.model.PrayerType.FAJR,
+      PrayerTimeCalculator.findCurrentPrayer(sunriseMillis - 1_000L, schedule, tzId),
+    )
+    // Exact moment Sunrise starts -> null (Fajr no longer current)
+    assertEquals(
+      null,
+      PrayerTimeCalculator.findCurrentPrayer(sunriseMillis, schedule, tzId),
+    )
+    // Mid-morning after Sunrise, before Dhuhr -> null
+    assertEquals(
+      null,
+      PrayerTimeCalculator.findCurrentPrayer(sunriseMillis + 60 * 60_000L, schedule, tzId),
+    )
+    // At Dhuhr start -> Dhuhr
+    assertEquals(
+      com.example.model.PrayerType.DHUHR,
+      PrayerTimeCalculator.findCurrentPrayer(dhuhrMillis, schedule, tzId),
+    )
+  }
 }

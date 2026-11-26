@@ -280,7 +280,12 @@ fun TodayScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = uiState.gregorianDateText,
+                  text =
+                    if (uiState.cityLocalTimeText.isNotBlank()) {
+                      "${uiState.gregorianDateText} · ${uiState.cityLocalTimeText}"
+                    } else {
+                      uiState.gregorianDateText
+                    },
                   style = MaterialTheme.typography.bodySmall,
                   color = Color.White.copy(alpha = 0.85f),
                   modifier = Modifier.testTag("dashboard_gregorian_date"),
@@ -353,6 +358,47 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Column(modifier = Modifier.weight(1f)) {
+                  val currentBadgeText =
+                    when (val cp = uiState.currentPrayer) {
+                      PrayerType.DHUHR -> if (uiState.isFriday) "Current: Jumu'ah" else "Current: Dhuhr"
+                      null -> "Sunrise passed · Fajr ended"
+                      else -> "Current: ${cp.displayName}"
+                    }
+                  Surface(
+                    shape = RoundedCornerShape(50),
+                    color =
+                      if (uiState.currentPrayer != null) {
+                        sanctuaryColors.goldAccent.copy(alpha = 0.24f)
+                      } else {
+                        Color.White.copy(alpha = 0.14f)
+                      },
+                    border =
+                      BorderStroke(
+                        1.dp,
+                        if (uiState.currentPrayer != null) {
+                          sanctuaryColors.goldAccent.copy(alpha = 0.72f)
+                        } else {
+                          Color.White.copy(alpha = 0.28f)
+                        },
+                      ),
+                    modifier = Modifier.testTag("hero_current_prayer_badge"),
+                  ) {
+                    Text(
+                      text = currentBadgeText,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.SemiBold,
+                      color =
+                        if (uiState.currentPrayer != null) {
+                          sanctuaryColors.goldAccent
+                        } else {
+                          Color.White.copy(alpha = 0.86f)
+                        },
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                  }
+                  Spacer(modifier = Modifier.height(6.dp))
                   Text(
                     text =
                       if (next?.isTomorrow == true) {
@@ -596,15 +642,17 @@ fun TodayScreen(
               settings.use24HourFormat,
             )
 
+          val sunriseEpoch = PrayerTimeCalculator.prayerEpochMillis(schedule, PrayerType.SUNRISE, tz)
           val isInJamatWindow =
             prayer.isObligatory &&
               settings.showJamatTimings &&
-              uiState.nowEpochMillis in startEpoch until jamatEpoch
+              uiState.nowEpochMillis in startEpoch until jamatEpoch &&
+              (prayer != PrayerType.FAJR || uiState.nowEpochMillis < sunriseEpoch)
           val isPassed =
-            if (prayer.isObligatory && settings.showJamatTimings) {
-              uiState.nowEpochMillis >= jamatEpoch
-            } else {
-              uiState.nowEpochMillis >= startEpoch
+            when {
+              prayer == PrayerType.FAJR -> uiState.nowEpochMillis >= sunriseEpoch
+              prayer.isObligatory && settings.showJamatTimings -> uiState.nowEpochMillis >= jamatEpoch
+              else -> uiState.nowEpochMillis >= startEpoch
             }
 
           val jamatRemainingLabel =

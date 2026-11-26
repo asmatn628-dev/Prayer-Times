@@ -43,6 +43,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     super.onReceive(context, intent)
     if (
       intent.action == PrayerCompactWidgetProvider.ACTION_WIDGET_REFRESH ||
+        intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
         intent.action == Intent.ACTION_TIME_CHANGED ||
         intent.action == Intent.ACTION_TIMEZONE_CHANGED
     ) {
@@ -159,7 +160,13 @@ class PrayerWidgetProvider : AppWidgetProvider() {
       val views =
         RemoteViews(context.packageName, R.layout.widget_prayer_times).apply {
           setTextViewText(R.id.widget_city, settings.location.displayLabel)
-          setTextViewText(R.id.widget_date, "$dateLabel · Current: ${currentPrayer.displayName}")
+          val dateSubtitle =
+            if (currentPrayer != null) {
+              "$dateLabel · Current: ${currentPrayer.displayName}"
+            } else {
+              dateLabel
+            }
+          setTextViewText(R.id.widget_date, dateSubtitle)
           setTextViewText(
             R.id.widget_next_label,
             "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $remainingNoSeconds)",

@@ -148,7 +148,7 @@ class PrayerPreferencesRepository(private val context: Context) {
 
   private fun mapPrefsToSettings(prefs: Preferences): PrayerSettings {
     val defaultLoc = SavedLocation()
-    val location =
+    val rawLocation =
       SavedLocation(
         latitude = prefs[Keys.LAT] ?: defaultLoc.latitude,
         longitude = prefs[Keys.LON] ?: defaultLoc.longitude,
@@ -159,7 +159,13 @@ class PrayerPreferencesRepository(private val context: Context) {
         updatedAtMillis = prefs[Keys.UPDATED_AT] ?: defaultLoc.updatedAtMillis,
       )
     val autoMethod = prefs[Keys.AUTO_METHOD] ?: true
-    val resolvedProfile = LocationMethodResolver.resolveForLocation(location)
+    val resolvedProfile = LocationMethodResolver.resolveForLocation(rawLocation)
+    val location =
+      if (resolvedProfile.inferredTimeZoneId != null && rawLocation.timeZoneId != resolvedProfile.inferredTimeZoneId) {
+        rawLocation.copy(timeZoneId = resolvedProfile.inferredTimeZoneId)
+      } else {
+        rawLocation
+      }
     val calcMethod =
       if (autoMethod) {
         resolvedProfile.calculationMethod
@@ -252,18 +258,19 @@ class PrayerPreferencesRepository(private val context: Context) {
   }
 
   suspend fun saveLocation(location: SavedLocation) {
+    val profile = LocationMethodResolver.resolveForLocation(location)
+    val effectiveTz = profile.inferredTimeZoneId ?: location.timeZoneId
     context.prayerDataStore.edit { prefs ->
       prefs[Keys.LAT] = location.latitude
       prefs[Keys.LON] = location.longitude
       prefs[Keys.CITY] = location.cityName
       prefs[Keys.COUNTRY] = location.countryName
-      prefs[Keys.TZ] = location.timeZoneId
+      prefs[Keys.TZ] = effectiveTz
       prefs[Keys.IS_GPS] = location.isGps
       prefs[Keys.UPDATED_AT] = location.updatedAtMillis
 
       val autoMethod = prefs[Keys.AUTO_METHOD] ?: true
       if (autoMethod) {
-        val profile = LocationMethodResolver.resolveForLocation(location)
         prefs[Keys.CALC_METHOD] = profile.calculationMethod.name
         prefs[Keys.ASR_METHOD] = profile.asrMethod.name
         prefs[Keys.HIGH_LAT_METHOD] = profile.highLatitudeMethod.name

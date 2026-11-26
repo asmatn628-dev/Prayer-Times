@@ -273,15 +273,24 @@ object PrayerTimeCalculator {
     nowMillis: Long,
     todaySchedule: DailyPrayerSchedule,
     timeZoneId: String,
-  ): PrayerType {
+  ): PrayerType? {
     val tz = TimeZone.getTimeZone(timeZoneId)
-    for (prayer in PrayerType.obligatoryPrayers.asReversed()) {
-      val targetMillis = prayerEpochMillis(todaySchedule, prayer, tz)
-      if (nowMillis >= targetMillis) {
-        return prayer
-      }
+    val fajrMillis = prayerEpochMillis(todaySchedule, PrayerType.FAJR, tz)
+    val sunriseMillis = prayerEpochMillis(todaySchedule, PrayerType.SUNRISE, tz)
+    val dhuhrMillis = prayerEpochMillis(todaySchedule, PrayerType.DHUHR, tz)
+    val asrMillis = prayerEpochMillis(todaySchedule, PrayerType.ASR, tz)
+    val maghribMillis = prayerEpochMillis(todaySchedule, PrayerType.MAGHRIB, tz)
+    val ishaMillis = prayerEpochMillis(todaySchedule, PrayerType.ISHA, tz)
+
+    return when {
+      nowMillis >= ishaMillis -> PrayerType.ISHA
+      nowMillis >= maghribMillis -> PrayerType.MAGHRIB
+      nowMillis >= asrMillis -> PrayerType.ASR
+      nowMillis >= dhuhrMillis -> PrayerType.DHUHR
+      nowMillis >= sunriseMillis -> null // Fajr ends at Sunrise; no obligatory prayer is current until Dhuhr
+      nowMillis >= fajrMillis -> PrayerType.FAJR // Fajr is current before Sunrise
+      else -> PrayerType.ISHA
     }
-    return PrayerType.ISHA
   }
 
   fun prayerEpochMillis(schedule: DailyPrayerSchedule, prayer: PrayerType, tz: TimeZone): Long {
@@ -352,11 +361,13 @@ object PrayerTimeCalculator {
   ): JamatInfo {
     val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
     val todayIsFriday = isFriday(todaySchedule, tz)
+    val sunriseMillis = prayerEpochMillis(todaySchedule, PrayerType.SUNRISE, tz)
     for (prayer in PrayerType.obligatoryPrayers) {
       val config = settings.effectiveJamatFor(prayer, todayIsFriday)
       val startMillis = prayerEpochMillis(todaySchedule, prayer, tz)
       val jamatMillis = jamatEpochMillis(todaySchedule, prayer, config, tz)
-      if (jamatMillis > nowMillis) {
+      val fajrEndedAtSunrise = prayer == PrayerType.FAJR && nowMillis >= sunriseMillis
+      if (!fajrEndedAtSunrise && jamatMillis > nowMillis) {
         val inWindow = nowMillis >= startMillis
         return JamatInfo(
           prayerType = prayer,

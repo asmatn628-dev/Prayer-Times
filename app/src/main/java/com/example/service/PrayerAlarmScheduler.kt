@@ -91,6 +91,49 @@ object PrayerAlarmScheduler {
       scheduleSafe(alarmManager, triggerMillis, pendingIntent)
     }
 
+    // Schedule Sunrise refresh 1.5s after Sunrise starts so Fajr "Current" label clears reliably
+    val todaySunriseMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+    val sunriseTriggerMillis =
+      if (todaySunriseMillis + 1_500L > nowMillis + 2_000L) {
+        todaySunriseMillis + 1_500L
+      } else {
+        PrayerTimeCalculator.prayerEpochMillis(tomorrow, PrayerType.SUNRISE, tz) + 1_500L
+      }
+    val sunriseRefreshIntent =
+      Intent(context, PrayerAlarmReceiver::class.java).apply {
+        action = ACTION_MIDNIGHT_REFRESH
+      }
+    val sunriseRefreshPendingIntent =
+      PendingIntent.getBroadcast(
+        context,
+        MIDNIGHT_REQUEST_CODE - 1,
+        sunriseRefreshIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+    scheduleSafe(alarmManager, sunriseTriggerMillis, sunriseRefreshPendingIntent)
+
+    // Schedule silent refresh 1.5s after the next obligatory prayer begins (even if alerts are muted)
+    val nextPrayerInfo =
+      PrayerTimeCalculator.findNextPrayer(
+        nowMillis = nowMillis,
+        todaySchedule = today,
+        tomorrowSchedule = tomorrow,
+        timeZoneId = settings.location.timeZoneId,
+        use24HourFormat = settings.use24HourFormat,
+      )
+    val nextTransitionIntent =
+      Intent(context, PrayerAlarmReceiver::class.java).apply {
+        action = ACTION_MIDNIGHT_REFRESH
+      }
+    val nextTransitionPendingIntent =
+      PendingIntent.getBroadcast(
+        context,
+        MIDNIGHT_REQUEST_CODE - 2,
+        nextTransitionIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+    scheduleSafe(alarmManager, nextPrayerInfo.targetEpochMillis + 1_500L, nextTransitionPendingIntent)
+
     // Schedule midnight refresh for widget and ongoing notification panel
     val midnightCal =
       Calendar.getInstance(tz).apply {

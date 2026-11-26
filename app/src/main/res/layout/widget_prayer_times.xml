@@ -65,7 +65,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Today · Current: Fajr"
+            android:text="Today"
             android:textColor="@color/widget_text_secondary"
             android:textSize="10.5sp" />
 
