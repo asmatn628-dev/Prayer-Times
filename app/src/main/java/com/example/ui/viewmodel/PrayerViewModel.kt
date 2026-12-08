@@ -88,6 +88,7 @@ data class PrayerUiState(
   val isFetchingGps: Boolean = false,
   val locationMessage: String? = null,
   val previewingSound: AdhanSound? = null,
+  val exactAlarmsAllowed: Boolean = true,
 ) {
   companion object {
     fun currentCalendarMonth(): CalendarMonthState {
@@ -118,6 +119,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   private val liveHijriResult = MutableStateFlow<HijriDateResult?>(null)
   private val liveHadithResult = MutableStateFlow<DailyHadith?>(null)
   private val hadithLoading = MutableStateFlow(false)
+  private val exactAlarmsAllowed = MutableStateFlow(PrayerAlarmScheduler.canScheduleExactAlarms(appContext))
   private var hadithAlternateStep = 0
 
   private val tickerFlow = flow {
@@ -136,8 +138,15 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       .flatMapLatest { (lat, lon) -> compassSensor.observeCompass(lat, lon) }
 
   private val statusFlow =
-    combine(gpsLoading, locationFeedback, previewingSound, liveHijriResult, liveHadithResult, hadithLoading) {
-        values ->
+    combine(
+        gpsLoading,
+        locationFeedback,
+        previewingSound,
+        liveHijriResult,
+        liveHadithResult,
+        hadithLoading,
+        exactAlarmsAllowed,
+      ) { values ->
       StatusBundle(
         isFetchingGps = values[0] as Boolean,
         locationMessage = values[1] as String?,
@@ -145,6 +154,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         liveHijri = values[3] as HijriDateResult?,
         liveHadith = values[4] as DailyHadith?,
         isRefreshingHadith = values[5] as Boolean,
+        exactAlarmsAllowed = values[6] as Boolean,
       )
     }
 
@@ -155,6 +165,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val liveHijri: HijriDateResult?,
     val liveHadith: DailyHadith?,
     val isRefreshingHadith: Boolean,
+    val exactAlarmsAllowed: Boolean,
   )
 
   private val persistenceBundleFlow =
@@ -364,6 +375,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           isFetchingGps = status.isFetchingGps,
           locationMessage = status.locationMessage,
           previewingSound = status.previewingSound,
+          exactAlarmsAllowed = status.exactAlarmsAllowed,
         )
       }
       .stateIn(
@@ -376,7 +388,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       repository.settingsFlow.collect { settings ->
         PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
-        PrayerNotificationManager.updatePersistentPanel(appContext, settings)
+        PrayerNotificationManager.syncPersistentPanel(appContext, settings, allowStartService = true)
         PrayerWidgetProvider.updateAllWidgets(appContext, settings)
       }
     }
@@ -390,6 +402,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
               old.settings == new.settings &&
               old.currentPrayer == new.currentPrayer &&
               old.nextPrayer?.prayerType == new.nextPrayer?.prayerType &&
+              old.activeOrNextJamat?.prayerType == new.activeOrNextJamat?.prayerType &&
+              old.activeOrNextJamat?.isInActiveJamatWindow == new.activeOrNextJamat?.isInActiveJamatWindow &&
               (old.nowEpochMillis / 60_000L) == (new.nowEpochMillis / 60_000L))
         }
         .collect { state ->
@@ -523,6 +537,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
   fun hasNotificationPermission(): Boolean =
     PrayerNotificationManager.hasNotificationPermission(appContext)
+
+  fun refreshExactAlarmStatusAndSync() {
+    exactAlarmsAllowed.value = PrayerAlarmScheduler.canScheduleExactAlarms(appContext)
+    viewModelScope.launch {
+      val settings = repository.getCurrentSettings()
+      PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
+      PrayerNotificationManager.syncPersistentPanel(appContext, settings, allowStartService = true)
+      PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+    }
+  }
 
   fun refreshGpsLocation() {
     if (gpsLoading.value) return

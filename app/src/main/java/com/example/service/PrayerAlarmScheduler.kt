@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.example.MainActivity
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
@@ -19,14 +20,27 @@ object PrayerAlarmScheduler {
   const val EXTRA_CITY_NAME = "extra_city_name"
   const val EXTRA_SOUND_ID = "extra_sound_id"
   const val EXTRA_OFFSET_MINUTES = "extra_offset_minutes"
+
   private const val MIDNIGHT_REQUEST_CODE = 2099
+  private const val SUNRISE_REFRESH_REQUEST_CODE = 2098
+  private const val NEXT_PRAYER_REFRESH_REQUEST_CODE = 2097
+  private const val NEXT_JAMAT_REFRESH_REQUEST_CODE = 2096
+
+  fun canScheduleExactAlarms(context: Context): Boolean {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      alarmManager.canScheduleExactAlarms()
+    } else {
+      true
+    }
+  }
 
   fun scheduleUpcomingAlarms(context: Context, settings: PrayerSettings) {
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
     val nowMillis = System.currentTimeMillis()
 
-    val todayCal = Calendar.getInstance(tz)
+    val todayCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
     val today =
       PrayerTimeCalculator.calculateDay(
         year = todayCal.get(Calendar.YEAR),
@@ -63,7 +77,7 @@ object PrayerAlarmScheduler {
       val todayTrigger = todayPrayerMillis - offsetMillis
 
       val (triggerMillis, prayerFormatted) =
-        if (todayTrigger > nowMillis + 2_000L) {
+        if (todayTrigger > nowMillis) {
           todayTrigger to PrayerTimeCalculator.formatMinutes(today.minutesFor(prayer), settings.use24HourFormat)
         } else {
           val tomorrowPrayerMillis = PrayerTimeCalculator.prayerEpochMillis(tomorrow, prayer, tz)
@@ -88,31 +102,20 @@ object PrayerAlarmScheduler {
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-      scheduleSafe(alarmManager, triggerMillis, pendingIntent)
+      scheduleExactAlarmClock(context, alarmManager, triggerMillis, pendingIntent)
     }
 
-    // Schedule Sunrise refresh 1.5s after Sunrise starts so Fajr "Current" label clears reliably
+    // Schedule Sunrise refresh immediately after Sunrise starts so Fajr "Current" label clears reliably
     val todaySunriseMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
     val sunriseTriggerMillis =
-      if (todaySunriseMillis + 1_500L > nowMillis + 2_000L) {
-        todaySunriseMillis + 1_500L
+      if (todaySunriseMillis + 250L > nowMillis) {
+        todaySunriseMillis + 250L
       } else {
-        PrayerTimeCalculator.prayerEpochMillis(tomorrow, PrayerType.SUNRISE, tz) + 1_500L
+        PrayerTimeCalculator.prayerEpochMillis(tomorrow, PrayerType.SUNRISE, tz) + 250L
       }
-    val sunriseRefreshIntent =
-      Intent(context, PrayerAlarmReceiver::class.java).apply {
-        action = ACTION_MIDNIGHT_REFRESH
-      }
-    val sunriseRefreshPendingIntent =
-      PendingIntent.getBroadcast(
-        context,
-        MIDNIGHT_REQUEST_CODE - 1,
-        sunriseRefreshIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-      )
-    scheduleSafe(alarmManager, sunriseTriggerMillis, sunriseRefreshPendingIntent)
+    scheduleTransitionRefresh(context, alarmManager, SUNRISE_REFRESH_REQUEST_CODE, sunriseTriggerMillis)
 
-    // Schedule silent refresh 1.5s after the next obligatory prayer begins (even if alerts are muted)
+    // Schedule silent refresh immediately after the next obligatory prayer begins
     val nextPrayerInfo =
       PrayerTimeCalculator.findNextPrayer(
         nowMillis = nowMillis,
@@ -121,40 +124,59 @@ object PrayerAlarmScheduler {
         timeZoneId = settings.location.timeZoneId,
         use24HourFormat = settings.use24HourFormat,
       )
-    val nextTransitionIntent =
-      Intent(context, PrayerAlarmReceiver::class.java).apply {
-        action = ACTION_MIDNIGHT_REFRESH
-      }
-    val nextTransitionPendingIntent =
-      PendingIntent.getBroadcast(
-        context,
-        MIDNIGHT_REQUEST_CODE - 2,
-        nextTransitionIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-      )
-    scheduleSafe(alarmManager, nextPrayerInfo.targetEpochMillis + 1_500L, nextTransitionPendingIntent)
+    scheduleTransitionRefresh(
+      context,
+      alarmManager,
+      NEXT_PRAYER_REFRESH_REQUEST_CODE,
+      nextPrayerInfo.targetEpochMillis + 250L,
+    )
 
-    // Schedule midnight refresh for widget and ongoing notification panel
+    // Schedule silent refresh immediately after the active/next Jamat window ends
+    val nextJamatInfo =
+      PrayerTimeCalculator.findActiveOrNextJamat(
+        nowMillis = nowMillis,
+        todaySchedule = today,
+        tomorrowSchedule = tomorrow,
+        settings = settings,
+      )
+    scheduleTransitionRefresh(
+      context,
+      alarmManager,
+      NEXT_JAMAT_REFRESH_REQUEST_CODE,
+      nextJamatInfo.jamatEpochMillis + 250L,
+    )
+
+    // Schedule midnight refresh (00:00:01) for widget and ongoing notification panel
     val midnightCal =
       Calendar.getInstance(tz).apply {
+        timeInMillis = nowMillis
         add(Calendar.DAY_OF_MONTH, 1)
         set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 1)
-        set(Calendar.SECOND, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 1)
         set(Calendar.MILLISECOND, 0)
       }
+    scheduleTransitionRefresh(context, alarmManager, MIDNIGHT_REQUEST_CODE, midnightCal.timeInMillis)
+  }
+
+  private fun scheduleTransitionRefresh(
+    context: Context,
+    alarmManager: AlarmManager,
+    requestCode: Int,
+    triggerMillis: Long,
+  ) {
     val refreshIntent =
       Intent(context, PrayerAlarmReceiver::class.java).apply {
         action = ACTION_MIDNIGHT_REFRESH
       }
-    val refreshPendingIntent =
+    val pendingIntent =
       PendingIntent.getBroadcast(
         context,
-        MIDNIGHT_REQUEST_CODE,
+        requestCode,
         refreshIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
-    scheduleSafe(alarmManager, midnightCal.timeInMillis, refreshPendingIntent)
+    scheduleExactIdle(context, alarmManager, triggerMillis, pendingIntent)
   }
 
   private fun cancelPrayerAlarm(context: Context, alarmManager: AlarmManager, prayer: PrayerType) {
@@ -171,16 +193,47 @@ object PrayerAlarmScheduler {
       )
     if (pi != null) {
       alarmManager.cancel(pi)
+      pi.cancel()
     }
   }
 
-  private fun scheduleSafe(alarmManager: AlarmManager, triggerMillis: Long, pendingIntent: PendingIntent) {
-    val canExact =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        alarmManager.canScheduleExactAlarms()
-      } else {
-        true
+  private fun scheduleExactAlarmClock(
+    context: Context,
+    alarmManager: AlarmManager,
+    triggerMillis: Long,
+    pendingIntent: PendingIntent,
+  ) {
+    val canExact = canScheduleExactAlarms(context)
+    if (canExact) {
+      try {
+        val showIntent =
+          PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).apply {
+              flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+          )
+        alarmManager.setAlarmClock(
+          AlarmManager.AlarmClockInfo(triggerMillis, showIntent),
+          pendingIntent,
+        )
+        return
+      } catch (_: SecurityException) {
+        // Fall through to exact idle / inexact fallback
       }
+    }
+    scheduleExactIdle(context, alarmManager, triggerMillis, pendingIntent)
+  }
+
+  private fun scheduleExactIdle(
+    context: Context,
+    alarmManager: AlarmManager,
+    triggerMillis: Long,
+    pendingIntent: PendingIntent,
+  ) {
+    val canExact = canScheduleExactAlarms(context)
     try {
       if (canExact) {
         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)

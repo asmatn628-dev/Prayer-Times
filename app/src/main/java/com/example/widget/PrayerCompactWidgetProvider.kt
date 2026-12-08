@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import com.example.MainActivity
@@ -36,6 +37,7 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
         for (appWidgetId in appWidgetIds) {
           updateSingleCompactWidget(appContext, appWidgetManager, appWidgetId, settings)
         }
+        PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
       } finally {
         pendingResult.finish()
       }
@@ -48,7 +50,8 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
       intent.action == ACTION_WIDGET_REFRESH ||
         intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
         intent.action == Intent.ACTION_TIME_CHANGED ||
-        intent.action == Intent.ACTION_TIMEZONE_CHANGED
+        intent.action == Intent.ACTION_TIMEZONE_CHANGED ||
+        intent.action == Intent.ACTION_DATE_CHANGED
     ) {
       val pendingResult = goAsync()
       CoroutineScope(Dispatchers.IO).launch {
@@ -57,7 +60,11 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
           val settings = PrayerPreferencesRepository(appContext).getCurrentSettings()
           updateAllCompactWidgets(appContext, settings)
           PrayerWidgetProvider.updateAllStandardWidgetsOnly(appContext, settings)
-          PrayerNotificationManager.updatePersistentPanel(appContext, settings)
+          PrayerNotificationManager.syncPersistentPanel(
+            context = appContext,
+            settings = settings,
+            allowStartService = intent.action == ACTION_WIDGET_REFRESH,
+          )
           PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
         } finally {
           pendingResult.finish()
@@ -85,6 +92,7 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
       settings: PrayerSettings,
     ) {
       val nowMillis = System.currentTimeMillis()
+      val elapsedNow = SystemClock.elapsedRealtime()
       val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
       val nowCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
       val hijriAdj = settings.effectiveHijriAdjustment()
@@ -116,6 +124,7 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
           hijriDayAdjustment = hijriAdj,
         )
 
+      val todayIsFriday = PrayerTimeCalculator.isFriday(today, tz)
       val currentPrayer =
         PrayerTimeCalculator.findCurrentPrayer(
           nowMillis = nowMillis,
@@ -130,8 +139,8 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
           timeZoneId = settings.location.timeZoneId,
           use24HourFormat = settings.use24HourFormat,
         )
-      val remainingNoSeconds =
-        PrayerTimeCalculator.formatRemainingWithoutSeconds(next.targetEpochMillis - nowMillis)
+      val nextRemainingMillis = maxOf(0L, next.targetEpochMillis - nowMillis)
+      val nextChronoBase = elapsedNow + nextRemainingMillis
 
       val jamatInfo =
         PrayerTimeCalculator.findActiveOrNextJamat(
@@ -140,29 +149,40 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
           tomorrowSchedule = tomorrow,
           settings = settings,
         )
-      val jamatRemainingNoSeconds =
-        PrayerTimeCalculator.formatRemainingWithoutSeconds(jamatInfo.jamatEpochMillis - nowMillis)
+      val jamatRemainingMillis = maxOf(0L, jamatInfo.jamatEpochMillis - nowMillis)
+      val jamatChronoBase = elapsedNow + jamatRemainingMillis
 
-      val todayIsFriday = PrayerTimeCalculator.isFriday(today, tz)
+      val nextDisplayName =
+        if (next.prayerType == PrayerType.DHUHR && todayIsFriday && !next.isTomorrow) "Jumu'ah"
+        else next.prayerType.displayName
+      val jamatDisplayName =
+        if (jamatInfo.prayerType == PrayerType.DHUHR && todayIsFriday && !jamatInfo.isTomorrow) "Jumu'ah"
+        else jamatInfo.prayerType.displayName
+
       val nextLabelText =
         if (settings.showJamatTimings) {
-          "Next: ${next.prayerType.displayName} (in $remainingNoSeconds)"
+          "Next: $nextDisplayName"
         } else {
-          "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $remainingNoSeconds)"
+          "Next: $nextDisplayName ${next.formattedTime}"
         }
       val jamatLabelText =
         if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
-          "Jamat: ${jamatInfo.prayerType.displayName} ${jamatInfo.formattedTime} ($jamatRemainingNoSeconds)"
+          "Jamat: $jamatDisplayName ${jamatInfo.formattedTime}"
         } else {
-          "Jamat: ${jamatInfo.formattedTime} ($jamatRemainingNoSeconds)"
+          "Jamat: ${jamatInfo.formattedTime}"
         }
 
       val views =
         RemoteViews(context.packageName, R.layout.widget_prayer_compact_4x1).apply {
           setTextViewText(R.id.widget_compact_next, nextLabelText)
+          setChronometerCountDown(R.id.widget_compact_next_countdown, true)
+          setChronometer(R.id.widget_compact_next_countdown, nextChronoBase, "(%s)", true)
+
           setTextViewText(R.id.widget_compact_jamat, jamatLabelText)
+          setChronometerCountDown(R.id.widget_compact_jamat_countdown, true)
+          setChronometer(R.id.widget_compact_jamat_countdown, jamatChronoBase, "(%s)", true)
           setViewVisibility(
-            R.id.widget_compact_jamat,
+            R.id.widget_compact_jamat_group,
             if (settings.showJamatTimings) View.VISIBLE else View.GONE,
           )
           setTextViewText(R.id.widget_compact_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")

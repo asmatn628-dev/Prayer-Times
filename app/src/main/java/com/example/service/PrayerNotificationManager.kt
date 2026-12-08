@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +12,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -29,12 +31,16 @@ object PrayerNotificationManager {
   const val ONGOING_PANEL_NOTIFICATION_ID = 1001
   private const val ONGOING_CHANNEL_ID = "ongoing_prayer_panel"
   private const val NOTIFICATION_BRAND_COLOR = 0xFF0F4C3A.toInt()
+  @Volatile private var channelsInitialized = false
 
   fun channelIdForSound(sound: AdhanSound): String = "adhan_alert_v2_${sound.id}"
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    if (channelsInitialized && nm.getNotificationChannel(ONGOING_CHANNEL_ID) != null) {
+      return
+    }
 
     // Ongoing 5-prayer quick-view panel channel (silent, low importance)
     val ongoingChannel =
@@ -75,6 +81,7 @@ object PrayerNotificationManager {
         NotificationChannel(channelIdForSound(sound), "Prayer Alert · ${sound.displayName}", importance)
           .apply {
             description = sound.subtitle
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             when {
               sound == AdhanSound.SILENT -> {
                 setSound(null, null)
@@ -93,6 +100,7 @@ object PrayerNotificationManager {
           }
       nm.createNotificationChannel(channel)
     }
+    channelsInitialized = true
   }
 
   fun hasNotificationPermission(context: Context): Boolean {
@@ -150,6 +158,7 @@ object PrayerNotificationManager {
         .setContentIntent(contentPendingIntent)
         .setAutoCancel(true)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setPriority(
           if (sound == AdhanSound.SILENT) {
             NotificationCompat.PRIORITY_DEFAULT
@@ -176,15 +185,44 @@ object PrayerNotificationManager {
     }
   }
 
-  fun updatePersistentPanel(context: Context, settings: PrayerSettings) {
-    val nm = NotificationManagerCompat.from(context)
-    if (!settings.persistentPanelEnabled || !hasNotificationPermission(context)) {
-      nm.cancel(ONGOING_PANEL_NOTIFICATION_ID)
+  fun cancelPersistentPanel(context: Context) {
+    NotificationManagerCompat.from(context).cancel(ONGOING_PANEL_NOTIFICATION_ID)
+  }
+
+  fun syncPersistentPanel(
+    context: Context,
+    settings: PrayerSettings,
+    allowStartService: Boolean = true,
+  ) {
+    val appContext = context.applicationContext
+    if (!settings.persistentPanelEnabled || !hasNotificationPermission(appContext)) {
+      try {
+        appContext.stopService(Intent(appContext, PrayerLiveSyncService::class.java))
+      } catch (_: Throwable) {
+        // Ignore
+      }
+      cancelPersistentPanel(appContext)
       return
     }
+
+    if (allowStartService) {
+      try {
+        ContextCompat.startForegroundService(
+          appContext,
+          Intent(appContext, PrayerLiveSyncService::class.java),
+        )
+      } catch (_: Throwable) {
+        // Android 14+ may restrict FGS start from background broadcasts; post updated panel directly
+      }
+    }
+    updatePersistentPanel(appContext, settings)
+  }
+
+  fun buildPersistentPanelNotification(context: Context, settings: PrayerSettings): Notification {
     ensureChannels(context)
 
     val nowMillis = System.currentTimeMillis()
+    val elapsedNow = SystemClock.elapsedRealtime()
     val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
     val nowCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
     val hijriAdj = settings.effectiveHijriAdjustment()
@@ -216,6 +254,7 @@ object PrayerNotificationManager {
         hijriDayAdjustment = hijriAdj,
       )
 
+    val todayIsFriday = PrayerTimeCalculator.isFriday(today, tz)
     val currentPrayer =
       PrayerTimeCalculator.findCurrentPrayer(
         nowMillis = nowMillis,
@@ -231,8 +270,9 @@ object PrayerNotificationManager {
         timeZoneId = settings.location.timeZoneId,
         use24HourFormat = settings.use24HourFormat,
       )
-    val nextRemaining =
-      PrayerTimeCalculator.formatRemainingWithoutSeconds(next.targetEpochMillis - nowMillis)
+    val nextRemainingMillis = maxOf(0L, next.targetEpochMillis - nowMillis)
+    val nextChronoBase = elapsedNow + nextRemainingMillis
+    val nextRemaining = PrayerTimeCalculator.formatRemainingWithoutSeconds(nextRemainingMillis)
 
     val jamatInfo =
       PrayerTimeCalculator.findActiveOrNextJamat(
@@ -241,8 +281,9 @@ object PrayerNotificationManager {
         tomorrowSchedule = tomorrow,
         settings = settings,
       )
-    val jamatRemaining =
-      PrayerTimeCalculator.formatRemainingWithoutSeconds(jamatInfo.jamatEpochMillis - nowMillis)
+    val jamatRemainingMillis = maxOf(0L, jamatInfo.jamatEpochMillis - nowMillis)
+    val jamatChronoBase = elapsedNow + jamatRemainingMillis
+    val jamatRemaining = PrayerTimeCalculator.formatRemainingWithoutSeconds(jamatRemainingMillis)
 
     val fajrStr = PrayerTimeCalculator.formatMinutes(today.fajrMinutes, settings.use24HourFormat)
     val dhuhrStr = PrayerTimeCalculator.formatMinutes(today.dhuhrMinutes, settings.use24HourFormat)
@@ -251,13 +292,25 @@ object PrayerNotificationManager {
     val ishaStr = PrayerTimeCalculator.formatMinutes(today.ishaMinutes, settings.use24HourFormat)
 
     val cityHijriHeader = "${settings.location.cityName} · ${today.hijriDateText}"
-    val currentText = currentPrayer?.let { "Current: ${it.displayName}" } ?: ""
-    val nextText = "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $nextRemaining)"
-    val jamatText =
+    val currentDisplayName =
+      when (currentPrayer) {
+        PrayerType.DHUHR -> if (todayIsFriday) "Jumu'ah" else "Dhuhr"
+        null -> null
+        else -> currentPrayer.displayName
+      }
+    val currentText = currentDisplayName?.let { "Current: $it" } ?: ""
+    val nextDisplayName =
+      if (next.prayerType == PrayerType.DHUHR && todayIsFriday && !next.isTomorrow) "Jumu'ah"
+      else next.prayerType.displayName
+    val nextPrefix = "Next: $nextDisplayName ${next.formattedTime}"
+    val jamatDisplayName =
+      if (jamatInfo.prayerType == PrayerType.DHUHR && todayIsFriday && !jamatInfo.isTomorrow) "Jumu'ah"
+      else jamatInfo.prayerType.displayName
+    val jamatPrefix =
       if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
-        "Jamat: ${jamatInfo.prayerType.displayName} ${jamatInfo.formattedTime} (in $jamatRemaining)"
+        "Jamat: $jamatDisplayName ${jamatInfo.formattedTime}"
       } else {
-        "Jamat: ${jamatInfo.formattedTime} (in $jamatRemaining)"
+        "Jamat: ${jamatInfo.formattedTime}"
       }
 
     val collapsedViews =
@@ -268,10 +321,15 @@ object PrayerNotificationManager {
           R.id.notif_collapsed_current,
           if (currentPrayer != null) View.VISIBLE else View.GONE,
         )
-        setTextViewText(R.id.notif_collapsed_next, nextText)
-        setTextViewText(R.id.notif_collapsed_jamat, jamatText)
+        setTextViewText(R.id.notif_collapsed_next, nextPrefix)
+        setChronometerCountDown(R.id.notif_collapsed_next_countdown, true)
+        setChronometer(R.id.notif_collapsed_next_countdown, nextChronoBase, "(%s)", true)
+
+        setTextViewText(R.id.notif_collapsed_jamat, jamatPrefix)
+        setChronometerCountDown(R.id.notif_collapsed_jamat_countdown, true)
+        setChronometer(R.id.notif_collapsed_jamat_countdown, jamatChronoBase, "(%s)", true)
         setViewVisibility(
-          R.id.notif_collapsed_jamat,
+          R.id.notif_collapsed_jamat_group,
           if (settings.showJamatTimings) View.VISIBLE else View.GONE,
         )
       }
@@ -284,12 +342,19 @@ object PrayerNotificationManager {
           R.id.notif_current,
           if (currentPrayer != null) View.VISIBLE else View.GONE,
         )
-        setTextViewText(R.id.notif_next, nextText)
-        setTextViewText(R.id.notif_jamat, jamatText)
+        setTextViewText(R.id.notif_next, nextPrefix)
+        setChronometerCountDown(R.id.notif_next_countdown, true)
+        setChronometer(R.id.notif_next_countdown, nextChronoBase, "(%s)", true)
+
+        setTextViewText(R.id.notif_jamat, jamatPrefix)
+        setChronometerCountDown(R.id.notif_jamat_countdown, true)
+        setChronometer(R.id.notif_jamat_countdown, jamatChronoBase, "(%s)", true)
         setViewVisibility(
-          R.id.notif_jamat,
+          R.id.notif_jamat_group,
           if (settings.showJamatTimings) View.VISIBLE else View.GONE,
         )
+
+        setTextViewText(R.id.notif_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")
         setTextViewText(R.id.notif_time_fajr, fajrStr)
         setTextViewText(R.id.notif_time_dhuhr, dhuhrStr)
         setTextViewText(R.id.notif_time_asr, asrStr)
@@ -328,27 +393,35 @@ object PrayerNotificationManager {
     val fallbackParts =
       buildList {
         if (currentText.isNotBlank()) add(currentText)
-        add(nextText)
-        if (settings.showJamatTimings) add(jamatText)
+        add("$nextPrefix (in $nextRemaining)")
+        if (settings.showJamatTimings) add("$jamatPrefix (in $jamatRemaining)")
       }
     val fallbackContentText = fallbackParts.joinToString(" · ")
 
-    val notification =
-      NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_stat_prayer)
-        .setColor(NOTIFICATION_BRAND_COLOR)
-        .setContentTitle(cityHijriHeader)
-        .setContentText(fallbackContentText)
-        .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-        .setCustomContentView(collapsedViews)
-        .setCustomBigContentView(expandedViews)
-        .setContentIntent(pendingIntent)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setSilent(true)
-        .setPriority(NotificationCompat.PRIORITY_LOW)
-        .build()
+    return NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
+      .setSmallIcon(R.drawable.ic_stat_prayer)
+      .setColor(NOTIFICATION_BRAND_COLOR)
+      .setContentTitle(cityHijriHeader)
+      .setContentText(fallbackContentText)
+      .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+      .setCustomContentView(collapsedViews)
+      .setCustomBigContentView(expandedViews)
+      .setContentIntent(pendingIntent)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setSilent(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .build()
+  }
 
+  fun updatePersistentPanel(context: Context, settings: PrayerSettings) {
+    val nm = NotificationManagerCompat.from(context)
+    if (!settings.persistentPanelEnabled || !hasNotificationPermission(context)) {
+      nm.cancel(ONGOING_PANEL_NOTIFICATION_ID)
+      return
+    }
+    val notification = buildPersistentPanelNotification(context, settings)
     try {
       nm.notify(ONGOING_PANEL_NOTIFICATION_ID, notification)
     } catch (_: SecurityException) {

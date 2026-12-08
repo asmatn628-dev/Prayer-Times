@@ -295,12 +295,15 @@ object PrayerTimeCalculator {
 
   fun prayerEpochMillis(schedule: DailyPrayerSchedule, prayer: PrayerType, tz: TimeZone): Long {
     val totalMinutes = schedule.minutesFor(prayer).roundToInt()
-    val hour = (totalMinutes / 60).coerceIn(0, 23)
-    val minute = (totalMinutes % 60).coerceIn(0, 59)
+    val dayCarry = if (totalMinutes >= 1440) 1 else 0
+    val modMinutes = ((totalMinutes % 1440) + 1440) % 1440
+    val hour = modMinutes / 60
+    val minute = modMinutes % 60
     val cal = Calendar.getInstance(tz).apply {
       set(Calendar.YEAR, schedule.year)
       set(Calendar.MONTH, schedule.month - 1)
       set(Calendar.DAY_OF_MONTH, schedule.day)
+      if (dayCarry != 0) add(Calendar.DAY_OF_MONTH, dayCarry)
       set(Calendar.HOUR_OF_DAY, hour)
       set(Calendar.MINUTE, minute)
       set(Calendar.SECOND, 0)

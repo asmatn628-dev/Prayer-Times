@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -101,6 +102,7 @@ fun TodayScreen(
   onSelectHadithLanguage: (HadithLanguage) -> Unit = {},
   onRefreshHadith: () -> Unit = {},
   onEditJumuahJamat: () -> Unit = {},
+  onRequestExactAlarmPermission: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val schedule = uiState.todaySchedule
@@ -589,6 +591,49 @@ fun TodayScreen(
                 onCheckedChange = onTogglePersistentPanel,
                 modifier = Modifier.testTag("today_persistent_panel_switch"),
               )
+            }
+          }
+        }
+      }
+
+      // Exact Alarm Permission Notice (Android 12+ when exact alarm permission is not yet granted)
+      if (
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+          !uiState.exactAlarmsAllowed &&
+          PrayerType.obligatoryPrayers.any { settings.alertFor(it).enabled }
+      ) {
+        item {
+          Surface(
+            onClick = onRequestExactAlarmPermission,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth().testTag("today_exact_alarm_banner"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.NotificationsActive,
+                contentDescription = "Enable exact prayer alarms",
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Allow Exact Prayer Alarms",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                  text = "Tap to allow 'Alarms & reminders' so Adhan alerts fire on the exact second.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f),
+                )
+              }
             }
           }
         }

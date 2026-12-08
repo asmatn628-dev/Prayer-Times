@@ -1,8 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -37,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +49,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -192,6 +200,41 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
     }
   }
 
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshExactAlarmStatusAndSync()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  fun handleRequestExactAlarmPermission() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val intent =
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+          data = Uri.parse("package:${context.packageName}")
+        }
+      try {
+        context.startActivity(intent)
+      } catch (_: Throwable) {
+        try {
+          context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+              data = Uri.parse("package:${context.packageName}")
+            }
+          )
+        } catch (_: Throwable) {
+          // Ignore if settings cannot be opened
+        }
+      }
+    }
+  }
+
   fun handleOpenAlertEditor(prayer: PrayerType) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
       notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -290,6 +333,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onSelectHadithLanguage = viewModel::setHadithLanguage,
                 onRefreshHadith = { viewModel.refreshDailyHadithFromWeb(forceAlternate = true) },
                 onEditJumuahJamat = { editingJumuahJamat = true },
+                onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
               )
             }
             composable(ROUTE_QIBLA) {
@@ -336,6 +380,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
                 onEditJumuahJamat = { editingJumuahJamat = true },
+                onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
               )
             }
           }

@@ -92,6 +92,7 @@ fun SettingsScreen(
   onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
   onEditJumuahJamat: () -> Unit = {},
+  onRequestExactAlarmPermission: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -472,6 +473,20 @@ fun SettingsScreen(
               modifier = Modifier.padding(horizontal = 16.dp),
               color = MaterialTheme.colorScheme.outlineVariant,
             )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !uiState.exactAlarmsAllowed) {
+              SettingsNavRow(
+                icon = Icons.Outlined.NotificationsActive,
+                title = "Allow Exact Prayer Alarms",
+                subtitle = "Required by Android so Adhan alerts fire at exact prayer time",
+                onClick = onRequestExactAlarmPermission,
+                testTag = "settings_exact_alarm_row",
+              )
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+              )
+            }
 
             PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
               val alert = settings.alertFor(prayer)

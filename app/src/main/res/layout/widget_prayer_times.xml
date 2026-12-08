@@ -34,7 +34,20 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Next: Dhuhr 12:08 PM (in 2h 15m)"
+            android:text="Next: Dhuhr 12:08 PM"
+            android:textColor="@color/widget_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Chronometer
+            android:id="@+id/widget_next_countdown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="3dp"
+            android:countDown="true"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:maxLines="1"
             android:textColor="@color/widget_accent"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -69,19 +82,40 @@
             android:textColor="@color/widget_text_secondary"
             android:textSize="10.5sp" />
 
-        <TextView
-            android:id="@+id/widget_jamat_label"
+        <LinearLayout
+            android:id="@+id/widget_jamat_group"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="Jamat: 12:23 PM (in 2h 30m)"
-            android:textColor="@color/widget_accent"
-            android:textSize="10.5sp"
-            android:textStyle="bold"
-            android:visibility="visible" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="visible">
+
+            <TextView
+                android:id="@+id/widget_jamat_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Jamat: 12:23 PM"
+                android:textColor="@color/widget_accent"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <Chronometer
+                android:id="@+id/widget_jamat_countdown"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:countDown="true"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/widget_accent"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout

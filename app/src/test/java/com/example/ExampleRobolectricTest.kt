@@ -1,16 +1,23 @@
 package com.example
 
+import android.app.AlarmManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
 import com.example.model.HighLatitudeMethod
+import com.example.model.PrayerSettings
+import com.example.service.PrayerAlarmScheduler
+import com.example.service.PrayerNotificationManager
+import com.example.widget.PrayerWidgetProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -69,5 +76,34 @@ class ExampleRobolectricTest {
         highLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
       )
     assertEquals(28, month.size)
+  }
+
+  @Test
+  fun `schedules exact prayer alarms and transition refreshes`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
+    val shadowAlarm = shadowOf(alarmManager)
+
+    val settings = PrayerSettings()
+    PrayerAlarmScheduler.scheduleUpcomingAlarms(context, settings)
+
+    val scheduled = shadowAlarm.scheduledAlarms
+    // 5 obligatory prayers + 4 transition refreshes (Sunrise, Next Prayer, Next Jamat, Midnight)
+    assertTrue("Expected at least 9 scheduled alarms, got ${scheduled.size}", scheduled.size >= 9)
+    assertNotNull(alarmManager.nextAlarmClock)
+  }
+
+  @Suppress("DEPRECATION")
+  @Test
+  fun `builds realtime persistent panel notification and updates widgets`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val settings = PrayerSettings(persistentPanelEnabled = true)
+    val notification = PrayerNotificationManager.buildPersistentPanelNotification(context, settings)
+    assertNotNull(notification.contentView)
+    assertNotNull(notification.bigContentView)
+
+    // Updating both 4x2 and 4x1 widgets completes without error
+    PrayerWidgetProvider.updateAllWidgets(context, settings)
   }
 }

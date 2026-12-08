@@ -1,8 +1,10 @@
 package com.example.service
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import com.example.data.PrayerPreferencesRepository
 import com.example.model.AdhanSound
 import com.example.model.PrayerType
@@ -14,10 +16,23 @@ import kotlinx.coroutines.launch
 class PrayerAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     val action = intent?.action ?: return
+    val appContext = context.applicationContext
     val pendingResult = goAsync()
+
+    val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val wakeLock =
+      try {
+        powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PrayerTimes:AlarmWakeLock")?.apply {
+          setReferenceCounted(false)
+          acquire(15_000L)
+        }
+      } catch (_: Throwable) {
+        null
+      }
+
     CoroutineScope(Dispatchers.IO).launch {
       try {
-        val repo = PrayerPreferencesRepository(context.applicationContext)
+        val repo = PrayerPreferencesRepository(appContext)
         val settings = repo.getCurrentSettings()
 
         if (action == PrayerAlarmScheduler.ACTION_PRAYER_ALARM) {
@@ -29,22 +44,41 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
           val offsetMinutes = intent.getIntExtra(PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES, 0)
 
           if (prayerType != null) {
-            PrayerNotificationManager.showPrayerReminder(
-              context = context.applicationContext,
-              prayerType = prayerType,
-              formattedTime = formattedTime,
-              cityName = cityName,
-              sound = AdhanSound.fromId(soundId),
-              offsetMinutes = offsetMinutes,
-            )
+            val alertConfig = settings.alertFor(prayerType)
+            if (alertConfig.enabled) {
+              PrayerNotificationManager.showPrayerReminder(
+                context = appContext,
+                prayerType = prayerType,
+                formattedTime = formattedTime,
+                cityName = cityName,
+                sound = if (soundId != null) AdhanSound.fromId(soundId) else alertConfig.sound,
+                offsetMinutes = offsetMinutes,
+              )
+            }
           }
         }
 
-        // Refresh ongoing quick-view panel, home screen widget, and schedule next alarms
-        PrayerNotificationManager.updatePersistentPanel(context.applicationContext, settings)
-        PrayerWidgetProvider.updateAllWidgets(context.applicationContext, settings)
-        PrayerAlarmScheduler.scheduleUpcomingAlarms(context.applicationContext, settings)
+        val allowStartFgs =
+          action == PrayerAlarmScheduler.ACTION_PRAYER_ALARM ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+
+        // Refresh ongoing quick-view panel, home screen widgets, and schedule next alarms
+        PrayerNotificationManager.syncPersistentPanel(
+          context = appContext,
+          settings = settings,
+          allowStartService = allowStartFgs,
+        )
+        PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+        PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
       } finally {
+        try {
+          if (wakeLock?.isHeld == true) {
+            wakeLock.release()
+          }
+        } catch (_: Throwable) {
+          // Ignore
+        }
         pendingResult.finish()
       }
     }
