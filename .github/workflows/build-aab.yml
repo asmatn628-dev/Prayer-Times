@@ -13,7 +13,7 @@ on:
           - apk
           - aab
       test_version:
-        description: 'Fast test build: skips auto version bump to preserve Gradle cache, builds APK only, and skips keystore backup upload'
+        description: 'Fast test build: skips R8 minification, resource shrinking & auto version bump to preserve Gradle cache, builds release APK only, and skips keystore backup upload'
         required: false
         type: boolean
         default: false
@@ -24,13 +24,16 @@ on:
       version_name_override:
         description: 'Optional versionName override (leave empty for auto 1.0.<10 + run number> in production, or unchanged in test mode)'
         required: false
-        type: default
         default: ''
 
 jobs:
   build-release:
     name: Build Prayer Times (${{ inputs.test_version && 'test-apk' || inputs.build_target || 'both' }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-${{ inputs.test_version && 'test' || 'prod' }}
+      cancel-in-progress: ${{ inputs.test_version == true }}
 
     steps:
       - name: Checkout Repository
@@ -86,12 +89,20 @@ jobs:
           java-version: '21'
 
       - name: Configure Android SDK Environment
+        id: check_sdk
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
+          if [ -d "$SDK_ROOT/platforms/android-36" ] && [ -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+            echo "installed=true" >> $GITHUB_OUTPUT
+            echo "Android SDK Platform 36 and Build-Tools 36.0.0 already present on runner."
+          else
+            echo "installed=false" >> $GITHUB_OUTPUT
+          fi
 
       - name: Cache Android SDK Platform 36 & Build-Tools 36.0.0
+        if: steps.check_sdk.outputs.installed != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -100,9 +111,10 @@ jobs:
           key: android-sdk-36-bt-36.0.0-${{ runner.os }}
 
       - name: Install Android SDK Platform 36 & Build-Tools 36.0.0 (if missing)
+        if: steps.check_sdk.outputs.installed != 'true'
         run: |
           if [ -d "$ANDROID_SDK_ROOT/platforms/android-36" ] && [ -d "$ANDROID_SDK_ROOT/build-tools/36.0.0" ]; then
-            echo "Android SDK Platform 36 and Build-Tools 36.0.0 already present; skipping sdkmanager download."
+            echo "Android SDK Platform 36 and Build-Tools 36.0.0 restored from cache."
             exit 0
           fi
 
@@ -119,15 +131,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-
-      - name: Cache Gradle Build Cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.gradle/caches/build-cache-1
-          key: gradle-build-cache-${{ runner.os }}-${{ steps.config.outputs.effective_target }}-${{ steps.config.outputs.test_version }}-${{ github.run_id }}
-          restore-keys: |
-            gradle-build-cache-${{ runner.os }}-${{ steps.config.outputs.effective_target }}-${{ steps.config.outputs.test_version }}-
-            gradle-build-cache-${{ runner.os }}-
+          gradle-home-cache-cleanup: true
+          add-job-summary: never
+          dependency-graph: disabled
 
       - name: Prepare Temporary Keystores for Initial Gradle Build
         run: |
@@ -202,17 +208,19 @@ jobs:
           TEST_VERSION: ${{ steps.config.outputs.test_version }}
           EFFECTIVE_TARGET: ${{ steps.config.outputs.effective_target }}
         run: |
-          echo "Running Gradle build with -PfastTest=$TEST_VERSION (target=$EFFECTIVE_TARGET)"
+          PKT_BUILD_TIME=$(TZ='Asia/Karachi' date '+%b %d, %Y • %I:%M %p')
+          echo "Running Gradle build with -PfastTest=$TEST_VERSION (target=$EFFECTIVE_TARGET, PKT=$PKT_BUILD_TIME)"
           GRADLE_COMMON_ARGS=(
             "-PfastTest=${TEST_VERSION}"
+            "-PproductionBuildTimePkt=${PKT_BUILD_TIME}"
             "-Dorg.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC"
             "--build-cache"
             "--stacktrace"
           )
 
           if [ "$TEST_VERSION" = "true" ]; then
-            echo "Fast Test mode: building debug APK (re-signed with upload keystore)..."
-            gradle :app:assembleDebug "${GRADLE_COMMON_ARGS[@]}"
+            echo "Fast Test mode: building fast release APK (re-signed with upload keystore)..."
+            gradle :app:assembleRelease "${GRADLE_COMMON_ARGS[@]}"
           else
             case "$EFFECTIVE_TARGET" in
               apk)
@@ -275,8 +283,10 @@ jobs:
             AAB_SOURCE="app/build/outputs/bundle/release/app-release.aab"
             cp "$AAB_SOURCE" dist-aab/PrayerTimes-release.aab
 
+            # Strip the temporary signature from the AAB
             zip -d dist-aab/PrayerTimes-release.aab "META-INF/MANIFEST.MF" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/*.EC" || true
 
+            # Sign the AAB with the Google Play Upload Keystore
             jarsigner -verbose \
               -sigalg SHA256withRSA \
               -digestalg SHA-256 \
@@ -286,8 +296,10 @@ jobs:
               dist-aab/PrayerTimes-release.aab \
               "$KEY_ALIAS"
 
+            # Verify the AAB signature
             jarsigner -verify -verbose -certs dist-aab/PrayerTimes-release.aab
 
+            # Also copy standalone native-debug-symbols.zip and R8 mapping.txt if generated
             SYMBOLS_ZIP="app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"
             if [ -f "$SYMBOLS_ZIP" ]; then
               cp "$SYMBOLS_ZIP" dist-aab/native-debug-symbols.zip
@@ -300,13 +312,10 @@ jobs:
 
           if [ "$BUILD_APK" = "true" ]; then
             mkdir -p dist-apk
-            if [ "$TEST_VERSION" = "true" ]; then
-              APK_SOURCE="app/build/outputs/apk/debug/app-debug.apk"
-            else
-              APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
-            fi
+            APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
             cp "$APK_SOURCE" dist-apk/PrayerTimes-unsigned.apk
 
+            # Strip the temporary signature from the APK, re-align, and sign with the exact same Upload Keystore
             ZIPALIGN=$(find "$ANDROID_SDK_ROOT/build-tools" -name zipalign 2>/dev/null | sort -V | tail -n 1)
             APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
             if [ -z "$ZIPALIGN" ] || [ -z "$APKSIGNER" ]; then
@@ -332,6 +341,7 @@ jobs:
             "$APKSIGNER" verify --verbose --print-certs dist-apk/PrayerTimes-release-signed.apk
             rm -f dist-apk/PrayerTimes-unsigned.apk dist-apk/PrayerTimes-aligned.apk
 
+            # Verify signed APK certificate SHA-256 matches the upload keystore
             APK_SHA256=$("$APKSIGNER" verify --print-certs dist-apk/PrayerTimes-release-signed.apk \
               | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')
 
@@ -365,6 +375,7 @@ jobs:
               echo "Key Password  : $KEY_PASS"
               echo ""
               echo "IMPORTANT — SAVE THIS KEYSTORE FOR FUTURE UPDATES:"
+              echo "To make sure all future GitHub Actions runs sign BOTH AAB and APK with this exact same key:"
               echo "1. In your GitHub repo, go to: Settings -> Secrets and variables -> Actions"
               echo "2. Tap 'New repository secret'"
               echo "3. Name : UPLOAD_KEYSTORE_BASE64"
@@ -386,7 +397,7 @@ jobs:
           name: PrayerTimes-PlayStore-AAB
           path: dist-aab/*
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
 
       - name: Upload Signed Release APK
         if: steps.config.outputs.build_apk == 'true' && steps.config.outputs.test_version != 'true'
@@ -395,7 +406,7 @@ jobs:
           name: PrayerTimes-Release-APK
           path: dist-apk/PrayerTimes-release-signed.apk
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
 
       - name: Upload Signed Test APK (Fast Test Build)
         if: steps.config.outputs.build_apk == 'true' && steps.config.outputs.test_version == 'true'
@@ -404,7 +415,7 @@ jobs:
           name: PrayerTimes-Test-APK
           path: dist-apk/PrayerTimes-release-signed.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
 
       - name: Upload Play Keystore & Certificate Backup
         if: steps.config.outputs.test_version != 'true'
