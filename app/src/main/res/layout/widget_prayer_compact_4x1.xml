@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_compact_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_card_bg"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="4dp">
 
     <!-- Top Strip: Next Prayer + Remaining Time (no seconds) + Jamat Remaining + Refresh Icon -->
     <LinearLayout
@@ -24,10 +25,11 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Next: Asr 3:45 PM (in 1h 22m)"
+            android:text="Next: Maghrib (1h 33m)"
             android:textColor="@color/widget_accent"
-            android:textSize="10.5sp"
-            android:textStyle="bold" />
+            android:textSize="10.5dp"
+            android:textStyle="bold"
+            tools:ignore="SpUsage" />
 
         <TextView
             android:id="@+id/widget_compact_jamat"
@@ -37,16 +39,17 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Jamat: 4:00 PM (in 1h 37m)"
+            android:text="Jamat: Asr 3:59 PM (12m)"
             android:textColor="@color/widget_text_primary"
-            android:textSize="10sp"
+            android:textSize="10dp"
             android:textStyle="bold"
-            android:visibility="gone" />
+            android:visibility="gone"
+            tools:ignore="SpUsage" />
 
         <ImageView
             android:id="@+id/widget_compact_refresh_btn"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/widget_highlight_bg"
             android:contentDescription="Refresh remaining time"
@@ -57,9 +60,11 @@
     <!-- Bottom Strip: 5 Daily Prayers with Current label -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_weight="1"
         android:baselineAligned="false"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
         android:weightSum="5">
 
@@ -67,210 +72,255 @@
         <LinearLayout
             android:id="@+id/widget_compact_col_fajr"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="2dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="1dp"
             android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingHorizontal="2dp"
-            android:paddingVertical="3dp">
+            android:paddingHorizontal="1dp"
+            android:paddingVertical="1dp">
 
             <TextView
                 android:id="@+id/widget_compact_tag_fajr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Current"
                 android:textColor="@color/widget_accent"
-                android:textSize="8sp"
+                android:textSize="8dp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="gone"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_label_fajr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Fajr"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:textSize="9.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_time_fajr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="5:14"
+                android:text="5:14 AM"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:textSize="10.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
         </LinearLayout>
 
         <!-- Dhuhr -->
         <LinearLayout
             android:id="@+id/widget_compact_col_dhuhr"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="2dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="1dp"
             android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingHorizontal="2dp"
-            android:paddingVertical="3dp">
+            android:paddingHorizontal="1dp"
+            android:paddingVertical="1dp">
 
             <TextView
                 android:id="@+id/widget_compact_tag_dhuhr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Current"
                 android:textColor="@color/widget_accent"
-                android:textSize="8sp"
+                android:textSize="8dp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="gone"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_label_dhuhr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Dhuhr"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:textSize="9.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_time_dhuhr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="12:20"
+                android:text="12:20 PM"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:textSize="10.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
         </LinearLayout>
 
         <!-- Asr -->
         <LinearLayout
             android:id="@+id/widget_compact_col_asr"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="2dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="1dp"
             android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingHorizontal="2dp"
-            android:paddingVertical="3dp">
+            android:paddingHorizontal="1dp"
+            android:paddingVertical="1dp">
 
             <TextView
                 android:id="@+id/widget_compact_tag_asr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Current"
                 android:textColor="@color/widget_accent"
-                android:textSize="8sp"
+                android:textSize="8dp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="gone"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_label_asr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Asr"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:textSize="9.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_time_asr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="3:45"
+                android:text="3:45 PM"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:textSize="10.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
         </LinearLayout>
 
         <!-- Maghrib -->
         <LinearLayout
             android:id="@+id/widget_compact_col_maghrib"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="2dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="1dp"
             android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingHorizontal="2dp"
-            android:paddingVertical="3dp">
+            android:paddingHorizontal="1dp"
+            android:paddingVertical="1dp">
 
             <TextView
                 android:id="@+id/widget_compact_tag_maghrib"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Current"
                 android:textColor="@color/widget_accent"
-                android:textSize="8sp"
+                android:textSize="8dp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="gone"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_label_maghrib"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Maghrib"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:textSize="9.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_time_maghrib"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="6:12"
+                android:text="6:12 PM"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:textSize="10.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
         </LinearLayout>
 
         <!-- Isha -->
         <LinearLayout
             android:id="@+id/widget_compact_col_isha"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="2dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="1dp"
             android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingHorizontal="2dp"
-            android:paddingVertical="3dp">
+            android:paddingHorizontal="1dp"
+            android:paddingVertical="1dp">
 
             <TextView
                 android:id="@+id/widget_compact_tag_isha"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Current"
                 android:textColor="@color/widget_accent"
-                android:textSize="8sp"
+                android:textSize="8dp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="gone"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_label_isha"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Isha"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="9sp"
-                android:textStyle="bold" />
+                android:textSize="9.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
 
             <TextView
                 android:id="@+id/widget_compact_time_isha"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="7:34"
+                android:text="7:34 PM"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:textSize="10.5dp"
+                android:textStyle="bold"
+                tools:ignore="SpUsage" />
         </LinearLayout>
     </LinearLayout>
 

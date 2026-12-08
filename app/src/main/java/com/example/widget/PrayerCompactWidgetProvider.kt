@@ -143,24 +143,29 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
       val jamatRemainingNoSeconds =
         PrayerTimeCalculator.formatRemainingWithoutSeconds(jamatInfo.jamatEpochMillis - nowMillis)
 
+      val todayIsFriday = PrayerTimeCalculator.isFriday(today, tz)
+      val nextLabelText =
+        if (settings.showJamatTimings) {
+          "Next: ${next.prayerType.displayName} (in $remainingNoSeconds)"
+        } else {
+          "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $remainingNoSeconds)"
+        }
       val jamatLabelText =
         if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
-          "Jamat: ${jamatInfo.prayerType.displayName} ${jamatInfo.formattedTime} (in $jamatRemainingNoSeconds)"
+          "Jamat: ${jamatInfo.prayerType.displayName} ${jamatInfo.formattedTime} ($jamatRemainingNoSeconds)"
         } else {
-          "Jamat: ${jamatInfo.formattedTime} (in $jamatRemainingNoSeconds)"
+          "Jamat: ${jamatInfo.formattedTime} ($jamatRemainingNoSeconds)"
         }
 
       val views =
         RemoteViews(context.packageName, R.layout.widget_prayer_compact_4x1).apply {
-          setTextViewText(
-            R.id.widget_compact_next,
-            "Next: ${next.prayerType.displayName} ${next.formattedTime} (in $remainingNoSeconds)",
-          )
+          setTextViewText(R.id.widget_compact_next, nextLabelText)
           setTextViewText(R.id.widget_compact_jamat, jamatLabelText)
           setViewVisibility(
             R.id.widget_compact_jamat,
             if (settings.showJamatTimings) View.VISIBLE else View.GONE,
           )
+          setTextViewText(R.id.widget_compact_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")
 
           setTextViewText(
             R.id.widget_compact_time_fajr,
