@@ -189,31 +189,11 @@ object PrayerNotificationManager {
     NotificationManagerCompat.from(context).cancel(ONGOING_PANEL_NOTIFICATION_ID)
   }
 
-  fun syncPersistentPanel(
-    context: Context,
-    settings: PrayerSettings,
-    allowStartService: Boolean = true,
-  ) {
+  fun syncPersistentPanel(context: Context, settings: PrayerSettings) {
     val appContext = context.applicationContext
     if (!settings.persistentPanelEnabled || !hasNotificationPermission(appContext)) {
-      try {
-        appContext.stopService(Intent(appContext, PrayerLiveSyncService::class.java))
-      } catch (_: Throwable) {
-        // Ignore
-      }
       cancelPersistentPanel(appContext)
       return
-    }
-
-    if (allowStartService) {
-      try {
-        ContextCompat.startForegroundService(
-          appContext,
-          Intent(appContext, PrayerLiveSyncService::class.java),
-        )
-      } catch (_: Throwable) {
-        // Android 14+ may restrict FGS start from background broadcasts; post updated panel directly
-      }
     }
     updatePersistentPanel(appContext, settings)
   }

@@ -1,6 +1,5 @@
 package com.example.service
 
-import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -58,17 +57,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
           }
         }
 
-        val allowStartFgs =
-          action == PrayerAlarmScheduler.ACTION_PRAYER_ALARM ||
-            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
-
         // Refresh ongoing quick-view panel, home screen widgets, and schedule next alarms
-        PrayerNotificationManager.syncPersistentPanel(
-          context = appContext,
-          settings = settings,
-          allowStartService = allowStartFgs,
-        )
+        PrayerNotificationManager.syncPersistentPanel(appContext, settings)
         PrayerWidgetProvider.updateAllWidgets(appContext, settings)
         PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
       } finally {

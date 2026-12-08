@@ -57,11 +57,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
           val appContext = context.applicationContext
           val settings = PrayerPreferencesRepository(appContext).getCurrentSettings()
           updateAllWidgets(appContext, settings)
-          PrayerNotificationManager.syncPersistentPanel(
-            context = appContext,
-            settings = settings,
-            allowStartService = intent.action == PrayerCompactWidgetProvider.ACTION_WIDGET_REFRESH,
-          )
+          PrayerNotificationManager.syncPersistentPanel(appContext, settings)
           PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
         } finally {
           pendingResult.finish()

@@ -388,7 +388,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       repository.settingsFlow.collect { settings ->
         PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
-        PrayerNotificationManager.syncPersistentPanel(appContext, settings, allowStartService = true)
+        PrayerNotificationManager.syncPersistentPanel(appContext, settings)
         PrayerWidgetProvider.updateAllWidgets(appContext, settings)
       }
     }
@@ -543,7 +543,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       val settings = repository.getCurrentSettings()
       PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
-      PrayerNotificationManager.syncPersistentPanel(appContext, settings, allowStartService = true)
+      PrayerNotificationManager.syncPersistentPanel(appContext, settings)
       PrayerWidgetProvider.updateAllWidgets(appContext, settings)
     }
   }

@@ -19,10 +19,6 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Foreground service for real-time persistent 5-prayer panel & widget sync -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-
     <application
         android:name=".PrayerTimesApp"
         android:allowBackup="true"
@@ -44,17 +40,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Real-time sync foreground service (runs only when Quick-View 5-Prayer Panel is enabled) -->
-        <service
-            android:name=".service.PrayerLiveSyncService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Persistent quick-view 5-prayer status notification panel with real-time countdown updates" />
-        </service>
 
         <!-- Alarm & Boot Receiver for prayer notifications and daily panel/widget refresh -->
         <receiver

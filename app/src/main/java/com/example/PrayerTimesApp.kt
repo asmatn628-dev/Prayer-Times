@@ -19,7 +19,7 @@ class PrayerTimesApp : Application() {
     appScope.launch {
       try {
         val settings = PrayerPreferencesRepository(applicationContext).getCurrentSettings()
-        PrayerNotificationManager.syncPersistentPanel(applicationContext, settings, allowStartService = true)
+        PrayerNotificationManager.syncPersistentPanel(applicationContext, settings)
         PrayerWidgetProvider.updateAllWidgets(applicationContext, settings)
         PrayerAlarmScheduler.scheduleUpcomingAlarms(applicationContext, settings)
       } catch (_: Throwable) {
