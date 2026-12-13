@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
+import com.example.data.HijriDateHelper
 import com.example.data.PrayerPreferencesRepository
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.PrayerSettings
@@ -162,8 +163,30 @@ class PrayerWidgetProvider : AppWidgetProvider() {
           "Jamat: ${jamatInfo.formattedTime}"
         }
 
+      val hijriCal =
+        PrayerTimeCalculator.effectiveHijriCalendar(
+          nowMillis = nowMillis,
+          todaySchedule = today,
+          timeZoneId = settings.location.timeZoneId,
+        )
+      val hYear = hijriCal.get(Calendar.YEAR)
+      val hMonth = hijriCal.get(Calendar.MONTH) + 1
+      val hDay = hijriCal.get(Calendar.DAY_OF_MONTH)
+      val cachedHijri =
+        HijriDateHelper(context.applicationContext).getCachedHijriDate(
+          year = hYear,
+          month = hMonth,
+          day = hDay,
+          location = settings.location,
+          authority = settings.effectiveHijriAuthority(),
+          adjustmentDays = hijriAdj,
+        )
+      val effectiveHijriText =
+        cachedHijri?.formattedDate
+          ?: PrayerTimeCalculator.formatHijriDate(hYear, hMonth, hDay, hijriAdj)
+
       val gregFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).apply { timeZone = tz }
-      val dateLabel = "${gregFmt.format(nowCal.time)} · ${today.hijriDateText}"
+      val dateLabel = "${gregFmt.format(nowCal.time)} · $effectiveHijriText"
       val currentDisplayName =
         when (currentPrayer) {
           PrayerType.DHUHR -> if (todayIsFriday) "Jumu'ah" else "Dhuhr"

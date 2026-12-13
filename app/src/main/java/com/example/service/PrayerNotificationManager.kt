@@ -20,6 +20,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.HijriDateHelper
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AdhanSound
 import com.example.model.PrayerSettings
@@ -271,7 +272,28 @@ object PrayerNotificationManager {
     val maghribStr = PrayerTimeCalculator.formatMinutes(today.maghribMinutes, settings.use24HourFormat)
     val ishaStr = PrayerTimeCalculator.formatMinutes(today.ishaMinutes, settings.use24HourFormat)
 
-    val cityHijriHeader = "${settings.location.cityName} · ${today.hijriDateText}"
+    val hijriCal =
+      PrayerTimeCalculator.effectiveHijriCalendar(
+        nowMillis = nowMillis,
+        todaySchedule = today,
+        timeZoneId = settings.location.timeZoneId,
+      )
+    val hYear = hijriCal.get(Calendar.YEAR)
+    val hMonth = hijriCal.get(Calendar.MONTH) + 1
+    val hDay = hijriCal.get(Calendar.DAY_OF_MONTH)
+    val cachedHijri =
+      HijriDateHelper(context.applicationContext).getCachedHijriDate(
+        year = hYear,
+        month = hMonth,
+        day = hDay,
+        location = settings.location,
+        authority = settings.effectiveHijriAuthority(),
+        adjustmentDays = hijriAdj,
+      )
+    val effectiveHijriText =
+      cachedHijri?.formattedDate
+        ?: PrayerTimeCalculator.formatHijriDate(hYear, hMonth, hDay, hijriAdj)
+    val cityHijriHeader = "${settings.location.cityName} · $effectiveHijriText"
     val currentDisplayName =
       when (currentPrayer) {
         PrayerType.DHUHR -> if (todayIsFriday) "Jumu'ah" else "Dhuhr"

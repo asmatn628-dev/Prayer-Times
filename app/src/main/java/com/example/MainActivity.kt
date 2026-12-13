@@ -207,6 +207,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         viewModel.refreshExactAlarmStatusAndSync()
+        viewModel.refreshHijriIfOffline()
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -406,6 +407,10 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
         onSelectAuto = { viewModel.setAutoHijriByLocation(true) },
         onSelectManualOffset = viewModel::setHijriDayOffset,
         onDismiss = { showHijriAdjustDialog = false },
+        isAfterMaghrib = uiState.isAfterMaghrib,
+        isHijriFromWeb = uiState.isHijriFromWeb,
+        isRefreshingHijri = uiState.isRefreshingHijri,
+        onRefreshHijri = { viewModel.refreshTodayHijriFromWeb(forceRefresh = true) },
       )
     }
 

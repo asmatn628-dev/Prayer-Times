@@ -260,12 +260,34 @@ fun TodayScreen(
                     .clickable(onClick = onOpenHijriAdjust)
                     .padding(vertical = 2.dp),
               ) {
-                Text(
-                  text = uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" },
-                  style = MaterialTheme.typography.labelLarge,
-                  color = sanctuaryColors.goldAccent,
-                  modifier = Modifier.testTag("dashboard_hijri_date"),
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Text(
+                    text = uiState.todayHijriDisplay.ifBlank { schedule?.hijriDateText ?: "" },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = sanctuaryColors.goldAccent,
+                    modifier = Modifier.weight(1f, fill = false).testTag("dashboard_hijri_date"),
+                  )
+                  if (uiState.isAfterMaghrib) {
+                    Surface(
+                      shape = RoundedCornerShape(50),
+                      color = sanctuaryColors.goldAccent.copy(alpha = 0.22f),
+                      border = BorderStroke(1.dp, sanctuaryColors.goldAccent.copy(alpha = 0.65f)),
+                      modifier = Modifier.testTag("dashboard_after_maghrib_badge"),
+                    ) {
+                      Text(
+                        text = "After Maghrib",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = sanctuaryColors.goldAccent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                }
                 if (uiState.todayHijriArabicMonth.isNotBlank()) {
                   Spacer(modifier = Modifier.height(2.dp))
                   Text(

@@ -370,8 +370,10 @@ private fun MonthGridCard(
             if (dayNum in 1..schedules.size) {
               val isSelected = dayNum == selectedDay
               val isToday = isCurrentMonth && dayNum == todayDay
-              val hijriDay = remember(year, month, dayNum, hijriDayAdjustment) {
-                PrayerTimeCalculator.formatHijriDayOnly(year, month, dayNum, hijriDayAdjustment)
+              val daySched = schedules[dayNum - 1]
+              val hijriDay = remember(year, month, dayNum, hijriDayAdjustment, daySched.hijriDayNumber) {
+                daySched.hijriDayNumber?.toString()
+                  ?: PrayerTimeCalculator.formatHijriDayOnly(year, month, dayNum, hijriDayAdjustment)
               }
               Box(
                 modifier =

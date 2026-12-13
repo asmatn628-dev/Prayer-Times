@@ -1008,6 +1008,10 @@ fun HijriAdjustmentDialog(
   onSelectAuto: () -> Unit,
   onSelectManualOffset: (Int) -> Unit,
   onDismiss: () -> Unit,
+  isAfterMaghrib: Boolean = false,
+  isHijriFromWeb: Boolean = false,
+  isRefreshingHijri: Boolean = false,
+  onRefreshHijri: () -> Unit = {},
 ) {
   val authority = settings.effectiveHijriAuthority()
   val options: List<Pair<Int?, String>> =
@@ -1020,6 +1024,10 @@ fun HijriAdjustmentDialog(
       2 to "Manual: +2 days",
     )
   val selected: Int? = if (settings.autoHijriByLocation) null else settings.hijriDayOffset
+  val maghribNote =
+    if (isAfterMaghrib) "After Maghrib · Next Islamic day active"
+    else "Advances automatically at Maghrib"
+  val sourceNote = if (isHijriFromWeb) "Synced online (${authority.displayName})" else "Offline Umm al-Qura fallback"
 
   androidx.compose.material3.AlertDialog(
     onDismissRequest = onDismiss,
@@ -1032,7 +1040,13 @@ fun HijriAdjustmentDialog(
     text = {
       Column {
         Text(
-          text = "Current: $currentHijriDisplay\nUses 29/30-day astronomical Umm al-Qura calendar by default. Adjust ±1 day if your local moon-sighting committee announces a 29 or 30 day month.",
+          text = "Current: $currentHijriDisplay\n$maghribNote\nSource: $sourceNote",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "Adjust ±1 day if your local moon-sighting committee announces a 29 or 30 day month.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1060,6 +1074,19 @@ fun HijriAdjustmentDialog(
             Text(text = label, style = MaterialTheme.typography.bodyMedium)
           }
         }
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onRefreshHijri,
+        enabled = !isRefreshingHijri,
+        modifier = Modifier.testTag("hijri_sync_button"),
+      ) {
+        if (isRefreshingHijri) {
+          CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+          Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(if (isRefreshingHijri) "Syncing..." else "Sync Online")
       }
     },
     confirmButton = {

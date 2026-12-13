@@ -194,6 +194,7 @@ object PrayerTimeCalculator {
     }
 
     val hijri = formatHijriDate(year, month, day, hijriDayAdjustment)
+    val hijriDayNum = toUmmAlQuraHijri(year, month, day, hijriDayAdjustment)?.day
     return DailyPrayerSchedule(
       year = year,
       month = month,
@@ -205,6 +206,7 @@ object PrayerTimeCalculator {
       asrMinutes = toMinutes(asrH, 15.0),
       maghribMinutes = toMinutes(maghribH, 18.0),
       ishaMinutes = toMinutes(ishaH, 19.5),
+      hijriDayNumber = hijriDayNum,
     )
   }
 
@@ -291,6 +293,37 @@ object PrayerTimeCalculator {
       nowMillis >= fajrMillis -> PrayerType.FAJR // Fajr is current before Sunrise
       else -> PrayerType.ISHA
     }
+  }
+
+  /**
+   * Returns true once Maghrib time has begun on [todaySchedule]'s Gregorian date.
+   * In the Islamic lunar calendar, the new Hijri day begins at sunset (Maghrib).
+   */
+  fun isAfterMaghrib(
+    nowMillis: Long,
+    todaySchedule: DailyPrayerSchedule,
+    timeZoneId: String,
+  ): Boolean {
+    val tz = TimeZone.getTimeZone(timeZoneId)
+    val maghribMillis = prayerEpochMillis(todaySchedule, PrayerType.MAGHRIB, tz)
+    return nowMillis >= maghribMillis
+  }
+
+  /**
+   * Returns the Gregorian Calendar date to use for Hijri date calculation/lookup:
+   * before Maghrib it is [nowMillis]'s Gregorian date; at or after Maghrib it advances by 1 day.
+   */
+  fun effectiveHijriCalendar(
+    nowMillis: Long,
+    todaySchedule: DailyPrayerSchedule,
+    timeZoneId: String,
+  ): Calendar {
+    val tz = TimeZone.getTimeZone(timeZoneId)
+    val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+    if (isAfterMaghrib(nowMillis, todaySchedule, timeZoneId)) {
+      cal.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    return cal
   }
 
   fun prayerEpochMillis(schedule: DailyPrayerSchedule, prayer: PrayerType, tz: TimeZone): Long {

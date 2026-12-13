@@ -20,6 +20,7 @@
 # Keep AndroidManifest receivers & widget providers
 -keep public class com.example.service.PrayerAlarmReceiver { *; }
 -keep public class com.example.widget.PrayerWidgetProvider { *; }
+-keep public class com.example.widget.PrayerCompactWidgetProvider { *; }
 -keep public class com.example.PrayerTimesApp { *; }
 -keep public class com.example.MainActivity { *; }
 

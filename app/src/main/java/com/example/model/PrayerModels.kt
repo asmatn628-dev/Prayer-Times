@@ -142,6 +142,7 @@ data class DailyPrayerSchedule(
   val asrMinutes: Double,
   val maghribMinutes: Double,
   val ishaMinutes: Double,
+  val hijriDayNumber: Int? = null,
 ) {
   fun minutesFor(type: PrayerType): Double =
     when (type) {

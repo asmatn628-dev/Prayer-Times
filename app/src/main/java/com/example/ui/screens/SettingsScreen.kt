@@ -294,14 +294,15 @@ fun SettingsScreen(
                 hijriAdj < 0 -> "$hijriAdj day"
                 else -> "Standard (0d)"
               }
+            val syncLabel = if (uiState.isHijriFromWeb) "Online" else "Offline"
             SettingsNavRow(
               icon = Icons.Outlined.AccessTime,
               title = "Hijri Calendar",
               subtitle =
                 if (settings.autoHijriByLocation) {
-                  "Auto by Location · ${hijriAuthority.displayName} ($offsetLabel)"
+                  "Auto · ${hijriAuthority.displayName} ($offsetLabel) · $syncLabel · Changes at Maghrib"
                 } else {
-                  "Manual Offset · $offsetLabel"
+                  "Manual · $offsetLabel · $syncLabel · Changes at Maghrib"
                 },
               onClick = { showHijriDialog = true },
               testTag = "settings_hijri_offset_row",

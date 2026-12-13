@@ -454,4 +454,131 @@ class PrayerCalculatorUnitTest {
       PrayerTimeCalculator.findCurrentPrayer(dhuhrMillis, schedule, tzId),
     )
   }
+
+  @Test
+  fun `islamic hijri date transitions at maghrib time and stays continuous across midnight`() {
+    val tzId = "Asia/Karachi"
+    val tz = java.util.TimeZone.getTimeZone(tzId)
+    val nov24 =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 24,
+        latitude = 29.1036,
+        longitude = 70.3297,
+        timeZoneId = tzId,
+        method = CalculationMethod.KARACHI,
+        asrMethod = AsrJuristicMethod.HANAFI,
+        highLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
+      )
+    val nov25 =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 25,
+        latitude = 29.1036,
+        longitude = 70.3297,
+        timeZoneId = tzId,
+        method = CalculationMethod.KARACHI,
+        asrMethod = AsrJuristicMethod.HANAFI,
+        highLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
+      )
+
+    val maghrib24Millis =
+      PrayerTimeCalculator.prayerEpochMillis(nov24, com.example.model.PrayerType.MAGHRIB, tz)
+
+    // 1 second before Maghrib on Nov 24 -> still Gregorian Nov 24 -> 14 Jumada al-Thani
+    val beforeMaghribCal =
+      PrayerTimeCalculator.effectiveHijriCalendar(maghrib24Millis - 1_000L, nov24, tzId)
+    assertEquals(false, PrayerTimeCalculator.isAfterMaghrib(maghrib24Millis - 1_000L, nov24, tzId))
+    assertEquals(24, beforeMaghribCal.get(java.util.Calendar.DAY_OF_MONTH))
+    assertEquals(
+      "14 Jumada al-Thani / Jamadi-us-Sani 1448 AH",
+      PrayerTimeCalculator.formatHijriDate(
+        beforeMaghribCal.get(java.util.Calendar.YEAR),
+        beforeMaghribCal.get(java.util.Calendar.MONTH) + 1,
+        beforeMaghribCal.get(java.util.Calendar.DAY_OF_MONTH),
+      ),
+    )
+
+    // At Maghrib on Nov 24 -> advances to Nov 25 lookup -> 15 Jumada al-Thani
+    val atMaghribCal = PrayerTimeCalculator.effectiveHijriCalendar(maghrib24Millis, nov24, tzId)
+    assertEquals(true, PrayerTimeCalculator.isAfterMaghrib(maghrib24Millis, nov24, tzId))
+    assertEquals(25, atMaghribCal.get(java.util.Calendar.DAY_OF_MONTH))
+    assertEquals(
+      "15 Jumada al-Thani / Jamadi-us-Sani 1448 AH",
+      PrayerTimeCalculator.formatHijriDate(
+        atMaghribCal.get(java.util.Calendar.YEAR),
+        atMaghribCal.get(java.util.Calendar.MONTH) + 1,
+        atMaghribCal.get(java.util.Calendar.DAY_OF_MONTH),
+      ),
+    )
+
+    // 00:05 after midnight on Nov 25 (before Nov 25 Maghrib) -> stays on 15 Jumada al-Thani
+    val afterMidnight25Millis =
+      java.util.Calendar.getInstance(tz).apply {
+        set(2026, java.util.Calendar.NOVEMBER, 25, 0, 5, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    val afterMidnightCal =
+      PrayerTimeCalculator.effectiveHijriCalendar(afterMidnight25Millis, nov25, tzId)
+    assertEquals(false, PrayerTimeCalculator.isAfterMaghrib(afterMidnight25Millis, nov25, tzId))
+    assertEquals(25, afterMidnightCal.get(java.util.Calendar.DAY_OF_MONTH))
+    assertEquals(
+      "15 Jumada al-Thani / Jamadi-us-Sani 1448 AH",
+      PrayerTimeCalculator.formatHijriDate(
+        afterMidnightCal.get(java.util.Calendar.YEAR),
+        afterMidnightCal.get(java.util.Calendar.MONTH) + 1,
+        afterMidnightCal.get(java.util.Calendar.DAY_OF_MONTH),
+      ),
+    )
+  }
+
+  @Test
+  fun `parses monthly aladhan gToHCalendar json cleanly`() {
+    val calendarJson =
+      """
+      {
+        "code": 200,
+        "status": "OK",
+        "data": [
+          {
+            "hijri": {
+              "day": "14",
+              "month": { "number": 6, "en": "Jumada al-Akhirah", "ar": "جمادى الآخرة" },
+              "year": "1448",
+              "designation": { "abbreviated": "AH" }
+            },
+            "gregorian": {
+              "date": "24-11-2026",
+              "day": "24",
+              "month": { "number": 11, "en": "November" },
+              "year": "2026"
+            }
+          },
+          {
+            "hijri": {
+              "day": "15",
+              "month": { "number": 6, "en": "Jumada al-Akhirah", "ar": "جمادى الآخرة" },
+              "year": "1448",
+              "designation": { "abbreviated": "AH" }
+            },
+            "gregorian": {
+              "date": "25-11-2026",
+              "day": "25",
+              "month": { "number": 11, "en": "November" },
+              "year": "2026"
+            }
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val parsed = com.example.data.HijriDateHelper.parseAlAdhanCalendarResponse(calendarJson)
+    assertEquals(2, parsed.size)
+    assertEquals(14, parsed["2026-11-24"]?.day)
+    assertEquals(6, parsed["2026-11-24"]?.monthNumber)
+    assertEquals(1448, parsed["2026-11-24"]?.year)
+    assertEquals(15, parsed["2026-11-25"]?.day)
+  }
 }
