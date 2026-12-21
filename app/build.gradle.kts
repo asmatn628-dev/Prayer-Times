@@ -22,11 +22,11 @@ android {
     versionName = "1.0"
 
     val envFile = rootProject.file(".env")
-    val envVersionUrl =
+    fun readEnvVar(name: String): String? =
       if (envFile.exists()) {
         envFile
           .readLines()
-          .firstOrNull { it.trimStart().startsWith("VERSION_JSON_URL=") }
+          .firstOrNull { it.trimStart().startsWith("$name=") }
           ?.substringAfter("=")
           ?.trim()
           ?.trim('"', '\'')
@@ -34,9 +34,18 @@ android {
         null
       }
     val rawVersionJsonUrl =
-      (System.getenv("VERSION_JSON_URL") ?: envVersionUrl ?: "").trim().trim('"', '\'')
+      (System.getenv("VERSION_JSON_URL") ?: readEnvVar("VERSION_JSON_URL") ?: "")
+        .trim()
+        .trim('"', '\'')
     val escapedVersionJsonUrl = rawVersionJsonUrl.replace("\\", "\\\\").replace("\"", "\\\"")
     buildConfigField("String", "VERSION_JSON_URL", "\"$escapedVersionJsonUrl\"")
+
+    val rawR2ReadToken =
+      (System.getenv("R2_READ_TOKEN") ?: readEnvVar("R2_READ_TOKEN") ?: "")
+        .trim()
+        .trim('"', '\'')
+    val escapedR2ReadToken = rawR2ReadToken.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "R2_READ_TOKEN", "\"$escapedR2ReadToken\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -97,6 +106,7 @@ secrets {
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
   ignoreList.add("VERSION_JSON_URL")
+  ignoreList.add("R2_READ_TOKEN")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

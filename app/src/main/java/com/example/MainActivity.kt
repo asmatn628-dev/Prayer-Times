@@ -64,8 +64,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.RemoteVersionConfigHelper
 import com.example.domain.LocationMethodResolver
-import com.example.data.RemoteVersionConfigHelper
-import com.example.domain.LocationMethodResolver
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
 import com.example.ui.components.FajrEndReminderEditorSheet
@@ -75,7 +73,6 @@ import com.example.ui.components.LocationPickerSheet
 import com.example.ui.components.MosqueJamatOverviewSheet
 import com.example.ui.components.PrayerAlertEditorSheet
 import com.example.ui.components.SharePrayerCardSheet
-import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.QiblaScreen
@@ -179,14 +176,6 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
     if (msg != null) {
       snackbarHostState.showSnackbar(msg)
       viewModel.clearLocationMessage()
-    }
-  }
-
-  LaunchedEffect(uiState.updateCheckMessage) {
-    val msg = uiState.updateCheckMessage
-    if (msg != null) {
-      snackbarHostState.showSnackbar(msg)
-      viewModel.clearUpdateCheckMessage()
     }
   }
 
@@ -361,7 +350,6 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onRefreshHadith = { viewModel.refreshDailyHadithFromWeb(forceAlternate = true) },
                 onEditJumuahJamat = { editingJumuahJamat = true },
                 onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
-                onCheckForUpdates = viewModel::checkForUpdatesManually,
               )
             }
             composable(ROUTE_QIBLA) {

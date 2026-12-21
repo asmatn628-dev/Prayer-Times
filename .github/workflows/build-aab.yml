@@ -213,6 +213,8 @@ jobs:
         env:
           TEST_VERSION: ${{ steps.config.outputs.test_version }}
           EFFECTIVE_TARGET: ${{ steps.config.outputs.effective_target }}
+          VERSION_JSON_URL: ${{ secrets.VERSION_JSON_URL }}
+          R2_READ_TOKEN: ${{ secrets.R2_READ_TOKEN }}
         run: |
           PKT_BUILD_TIME=$(TZ='Asia/Karachi' date '+%b %d, %Y • %I:%M %p')
           echo "Running Gradle build with -PfastTest=$TEST_VERSION (target=$EFFECTIVE_TARGET, PKT=$PKT_BUILD_TIME)"

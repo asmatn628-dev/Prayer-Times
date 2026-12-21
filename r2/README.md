@@ -28,8 +28,9 @@ This folder contains a Cloudflare Worker backed by a Cloudflare R2 bucket that s
    ```
    Copy the deployed Worker URL, e.g. `https://prayer-times-version-worker.<subdomain>.workers.dev/version.json`.
 
-5. Optional: Set an admin secret so you can update `version.json` via `PUT /version.json`:
+5. Set Worker secrets (`R2_READ_TOKEN` to block direct browser opens with `401 Unauthorized`, and optional `ADMIN_TOKEN` for `PUT /version.json`):
    ```bash
+   npx wrangler secret put R2_READ_TOKEN
    npx wrangler secret put ADMIN_TOKEN
    ```
    Example update request:
@@ -41,11 +42,12 @@ This folder contains a Cloudflare Worker backed by a Cloudflare R2 bucket that s
    ```
 
 6. Configure the Android app:
-   - In **AI Studio Secrets** (or your local `.env`), set:
+   - In **AI Studio Secrets** (or your local `.env`), set both:
      ```env
      VERSION_JSON_URL=https://prayer-times-version-worker.<subdomain>.workers.dev/version.json
+     R2_READ_TOKEN=<your-read-token>
      ```
-   - Rebuild the app. If `VERSION_JSON_URL` is left blank, remote update checks are skipped safely without errors.
+   - Rebuild the app. If `VERSION_JSON_URL` is left blank, remote update checks are skipped safely without errors. When `R2_READ_TOKEN` is set, the app sends `X-Read-Token` / `Authorization: Bearer` headers automatically.
 
 ## `version.json` Schema
 

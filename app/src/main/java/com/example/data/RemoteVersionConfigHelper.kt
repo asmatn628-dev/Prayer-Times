@@ -48,9 +48,12 @@ object RemoteVersionConfigHelper {
 
   fun configuredEndpointUrl(): String = BuildConfig.VERSION_JSON_URL.trim()
 
+  fun configuredReadToken(): String = BuildConfig.R2_READ_TOKEN.trim()
+
   suspend fun fetchVersionConfig(
     context: Context,
     endpointUrl: String = configuredEndpointUrl(),
+    readToken: String = configuredReadToken(),
   ): RemoteVersionConfig? =
     withContext(Dispatchers.IO) {
       val trimmedUrl = endpointUrl.trim()
@@ -61,6 +64,7 @@ object RemoteVersionConfigHelper {
         return@withContext null
       }
 
+      val trimmedToken = readToken.trim()
       var conn: HttpURLConnection? = null
       val body =
         try {
@@ -74,6 +78,10 @@ object RemoteVersionConfigHelper {
               setRequestProperty("Accept", "application/json")
               setRequestProperty("Cache-Control", "no-cache")
               setRequestProperty("User-Agent", "PrayerTimesAndroid/${BuildConfig.VERSION_NAME}")
+              if (trimmedToken.isNotEmpty()) {
+                setRequestProperty("X-Read-Token", trimmedToken)
+                setRequestProperty("Authorization", "Bearer $trimmedToken")
+              }
             }
           if (conn.responseCode in 200..299) {
             BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
