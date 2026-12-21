@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.OfflineCitiesDirectory
+import com.example.data.RemoteVersionConfig
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AdhanSound
 import com.example.model.DailyPrayerSchedule
@@ -1012,6 +1015,7 @@ fun HijriAdjustmentDialog(
   isHijriFromWeb: Boolean = false,
   isRefreshingHijri: Boolean = false,
   onRefreshHijri: () -> Unit = {},
+  pakistanAnchorNote: String? = null,
 ) {
   val authority = settings.effectiveHijriAuthority()
   val options: List<Pair<Int?, String>> =
@@ -1027,9 +1031,14 @@ fun HijriAdjustmentDialog(
   val maghribNote =
     if (isAfterMaghrib) "After Maghrib · Next Islamic day active"
     else "Advances automatically at Maghrib"
-  val sourceNote = if (isHijriFromWeb) "Synced online (${authority.displayName})" else "Offline Umm al-Qura fallback"
+  val sourceNote =
+    when {
+      pakistanAnchorNote != null && settings.autoHijriByLocation -> pakistanAnchorNote
+      isHijriFromWeb -> "Synced online (${authority.displayName})"
+      else -> "Offline Umm al-Qura fallback"
+    }
 
-  androidx.compose.material3.AlertDialog(
+  AlertDialog(
     onDismissRequest = onDismiss,
     title = {
       Text(
@@ -1046,7 +1055,7 @@ fun HijriAdjustmentDialog(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-          text = "Adjust ±1 day if your local moon-sighting committee announces a 29 or 30 day month.",
+          text = "Adjust ±1 day if your local moon-sighting committee announces a 29 or 30 day month. Manual adjustments always stay active.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1276,4 +1285,198 @@ fun FajrEndReminderEditorSheet(
     }
   }
 }
+
+@Composable
+fun UpdateAvailableDialog(
+  update: RemoteVersionConfig,
+  installedVersion: String,
+  installedBuild: Int,
+  onOpenPlayStore: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = {
+      if (!update.forceUpdate) onDismiss()
+    },
+    icon = {
+      Icon(
+        imageVector = Icons.Outlined.SystemUpdate,
+        contentDescription = "Update available",
+        tint = MaterialTheme.colorScheme.primary,
+      )
+    },
+    title = {
+      Text(
+        text = "Update Available",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+          Text(
+            text = "New: v${update.version} (build ${update.build}) · Installed: v$installedVersion ($installedBuild)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+        if (update.whatsNew.isNotEmpty()) {
+          Text(
+            text = "What's New",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            update.whatsNew.forEach { note ->
+              Row(verticalAlignment = Alignment.Top) {
+                Text(
+                  text = "• ",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = note,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        } else {
+          Text(
+            text = "A newer version of Prayer Times is available on Google Play.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    },
+    dismissButton =
+      if (!update.forceUpdate) {
+        {
+          TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag("update_later_button"),
+          ) {
+            Text("Later")
+          }
+        }
+      } else {
+        null
+      },
+    confirmButton = {
+      Button(
+        onClick = onOpenPlayStore,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.testTag("update_open_playstore_button"),
+      ) {
+        Text("Open Play Store")
+      }
+    },
+  )
+}
+
+
+@Composable
+fun UpdateAvailableDialog(
+  update: RemoteVersionConfig,
+  installedVersion: String,
+  installedBuild: Int,
+  onOpenPlayStore: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = {
+      if (!update.forceUpdate) onDismiss()
+    },
+    icon = {
+      Icon(
+        imageVector = Icons.Outlined.SystemUpdate,
+        contentDescription = "Update available",
+        tint = MaterialTheme.colorScheme.primary,
+      )
+    },
+    title = {
+      Text(
+        text = "Update Available",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+          Text(
+            text = "New: v${update.version} (build ${update.build}) · Installed: v$installedVersion ($installedBuild)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+        if (update.whatsNew.isNotEmpty()) {
+          Text(
+            text = "What's New",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            update.whatsNew.forEach { note ->
+              Row(verticalAlignment = Alignment.Top) {
+                Text(
+                  text = "• ",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = note,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        } else {
+          Text(
+            text = "A newer version of Prayer Times is available on Google Play.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    },
+    dismissButton =
+      if (!update.forceUpdate) {
+        {
+          TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag("update_later_button"),
+          ) {
+            Text("Later")
+          }
+        }
+      } else {
+        null
+      },
+    confirmButton = {
+      Button(
+        onClick = onOpenPlayStore,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.testTag("update_open_playstore_button"),
+      ) {
+        Text("Open Play Store")
+      }
+    },
+  )
+}
+
 

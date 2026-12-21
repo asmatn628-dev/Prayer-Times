@@ -44,10 +44,20 @@ class HijriDateHelper(private val context: Context? = null) {
     location: SavedLocation,
     authority: HijriCalendarAuthority? = null,
     adjustmentDays: Int? = null,
+    allowRemotePakistanAnchor: Boolean = false,
   ): HijriDateResult? {
     val resolved = LocationMethodResolver.resolveForLocation(location)
     val effectiveAuthority = authority ?: resolved.hijriAuthority
     val effectiveAdjustment = adjustmentDays ?: resolved.hijriDayAdjustment
+    val locKey = buildLocationKey(location, effectiveAuthority, effectiveAdjustment)
+    if (RemoteVersionConfigHelper.shouldApplyPakistanAnchor(location, allowRemotePakistanAnchor)) {
+      val anchor = RemoteVersionConfigHelper.getCachedPakistanHijriAnchor(context)
+      if (anchor != null) {
+        RemoteVersionConfigHelper.resolvePakistanHijriDate(year, month, day, anchor, locKey)?.let {
+          return it
+        }
+      }
+    }
     val dateKey = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
     val shiftedCal = shiftedCalendar(year, month, day, effectiveAdjustment)
     val shiftedKey =
@@ -59,7 +69,6 @@ class HijriDateHelper(private val context: Context? = null) {
         shiftedCal.get(Calendar.DAY_OF_MONTH),
       )
     val raw = readCachedRaw(effectiveAuthority.apiParam, shiftedKey) ?: return null
-    val locKey = buildLocationKey(location, effectiveAuthority, effectiveAdjustment)
     val regionLabel = formatRegionLabel(effectiveAuthority, effectiveAdjustment)
     return buildResultFromRaw(
       dateKey = dateKey,
@@ -77,12 +86,23 @@ class HijriDateHelper(private val context: Context? = null) {
     authority: HijriCalendarAuthority? = null,
     adjustmentDays: Int? = null,
     forceRefresh: Boolean = false,
+    allowRemotePakistanAnchor: Boolean = false,
   ): HijriDateResult =
     withContext(Dispatchers.IO) {
       val resolved = LocationMethodResolver.resolveForLocation(location)
       val effectiveAuthority = authority ?: resolved.hijriAuthority
       val effectiveAdjustment = adjustmentDays ?: resolved.hijriDayAdjustment
       val dateKey = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+      val locKey = buildLocationKey(location, effectiveAuthority, effectiveAdjustment)
+
+      if (RemoteVersionConfigHelper.shouldApplyPakistanAnchor(location, allowRemotePakistanAnchor)) {
+        val anchor = RemoteVersionConfigHelper.getCachedPakistanHijriAnchor(context)
+        if (anchor != null) {
+          RemoteVersionConfigHelper.resolvePakistanHijriDate(year, month, day, anchor, locKey)?.let {
+            return@withContext it
+          }
+        }
+      }
 
       // Shift Gregorian lookup date by regional moon-sighting offset so we preserve true 29/30-day
       // astronomical month lengths from UAQ/HJCoSA/DIYANET instead of fixed tabular MATHEMATICAL.
@@ -95,7 +115,6 @@ class HijriDateHelper(private val context: Context? = null) {
       val apiDate =
         String.format(Locale.US, "%02d-%02d-%04d", shiftedDay, shiftedMonth, shiftedYear)
 
-      val locKey = buildLocationKey(location, effectiveAuthority, effectiveAdjustment)
       val regionLabel = formatRegionLabel(effectiveAuthority, effectiveAdjustment)
 
       // 1. Return fresh cached entry immediately unless user forced a refresh

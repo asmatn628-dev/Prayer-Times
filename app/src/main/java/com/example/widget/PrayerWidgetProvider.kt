@@ -180,6 +180,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
           location = settings.location,
           authority = settings.effectiveHijriAuthority(),
           adjustmentDays = hijriAdj,
+          allowRemotePakistanAnchor = settings.autoHijriByLocation,
         )
       val effectiveHijriText =
         cachedHijri?.formattedDate
@@ -221,6 +222,21 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             R.id.widget_jamat_group,
             if (settings.showJamatTimings) View.VISIBLE else View.GONE,
           )
+
+          val fajrEndMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+          val isFajrCurrent = currentPrayer == PrayerType.FAJR && nowMillis < fajrEndMillis
+          setViewVisibility(
+            R.id.widget_fajr_end_group,
+            if (isFajrCurrent) View.VISIBLE else View.GONE,
+          )
+          if (isFajrCurrent) {
+            val fajrEndFormatted =
+              PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+            val fajrChronoBase = elapsedNow + maxOf(0L, fajrEndMillis - nowMillis)
+            setTextViewText(R.id.widget_fajr_end_label, "Fajr ends at $fajrEndFormatted")
+            setChronometerCountDown(R.id.widget_fajr_end_countdown, true)
+            setChronometer(R.id.widget_fajr_end_countdown, fajrChronoBase, "Left %s", true)
+          }
 
           setTextViewText(R.id.widget_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")
 

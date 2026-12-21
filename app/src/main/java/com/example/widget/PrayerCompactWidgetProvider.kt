@@ -155,12 +155,20 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
         if (jamatInfo.prayerType == PrayerType.DHUHR && todayIsFriday && !jamatInfo.isTomorrow) "Jumu'ah"
         else jamatInfo.prayerType.displayName
 
+      val fajrEndMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+      val isFajrCurrent = currentPrayer == PrayerType.FAJR && nowMillis < fajrEndMillis
+      val fajrEndFormatted =
+        PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+      val fajrChronoBase = elapsedNow + maxOf(0L, fajrEndMillis - nowMillis)
+
       val nextLabelText =
-        if (settings.showJamatTimings) {
-          "Next: $nextDisplayName"
-        } else {
-          "Next: $nextDisplayName ${next.formattedTime}"
+        when {
+          isFajrCurrent && settings.showJamatTimings -> "Fajr ends"
+          isFajrCurrent -> "Fajr ends $fajrEndFormatted"
+          settings.showJamatTimings -> "Next: $nextDisplayName"
+          else -> "Next: $nextDisplayName ${next.formattedTime}"
         }
+      val primaryChronoBase = if (isFajrCurrent) fajrChronoBase else nextChronoBase
       val jamatLabelText =
         if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
           "Jamat: $jamatDisplayName ${jamatInfo.formattedTime}"
@@ -172,7 +180,7 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
         RemoteViews(context.packageName, R.layout.widget_prayer_compact_4x1).apply {
           setTextViewText(R.id.widget_compact_next, nextLabelText)
           setChronometerCountDown(R.id.widget_compact_next_countdown, true)
-          setChronometer(R.id.widget_compact_next_countdown, nextChronoBase, "(%s)", true)
+          setChronometer(R.id.widget_compact_next_countdown, primaryChronoBase, "(%s)", true)
 
           setTextViewText(R.id.widget_compact_jamat, jamatLabelText)
           setChronometerCountDown(R.id.widget_compact_jamat_countdown, true)

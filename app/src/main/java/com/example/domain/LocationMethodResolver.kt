@@ -173,4 +173,15 @@ object LocationMethodResolver {
       hijriDayAdjustment = 0,
     )
   }
+
+  fun isPakistanLocation(location: SavedLocation): Boolean {
+    val country = location.countryName.lowercase()
+    val city = location.cityName.lowercase()
+    val tz = location.timeZoneId
+    val isPakistanBox = location.latitude in 23.5..37.2 && location.longitude in 60.8..77.8
+    return country.contains("pakistan") ||
+      tz == "Asia/Karachi" ||
+      city.contains("rajanpur") ||
+      isPakistanBox
+  }
 }

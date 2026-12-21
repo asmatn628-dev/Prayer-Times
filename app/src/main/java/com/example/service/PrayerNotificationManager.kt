@@ -120,6 +120,8 @@ object PrayerNotificationManager {
     cityName: String,
     sound: AdhanSound,
     offsetMinutes: Int,
+    fajrEndEpochMillis: Long? = null,
+    fajrEndFormattedTime: String? = null,
   ) {
     if (!hasNotificationPermission(context)) return
     ensureChannels(context)
@@ -136,6 +138,13 @@ object PrayerNotificationManager {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
+    val nowMillis = System.currentTimeMillis()
+    val showFajrCountdown =
+      prayerType == PrayerType.FAJR &&
+        offsetMinutes == 0 &&
+        fajrEndEpochMillis != null &&
+        fajrEndEpochMillis > nowMillis
+
     val title =
       if (offsetMinutes > 0) {
         "${prayerType.displayName} in $offsetMinutes min ($formattedTime)"
@@ -144,10 +153,13 @@ object PrayerNotificationManager {
       }
 
     val subtitle =
-      if (offsetMinutes > 0) {
-        "Upcoming Salah in $cityName · ${sound.displayName}"
-      } else {
-        "Adhan for ${prayerType.displayName} (${prayerType.arabicName}) in $cityName"
+      when {
+        offsetMinutes > 0 -> "Upcoming Salah in $cityName · ${sound.displayName}"
+        showFajrCountdown && !fajrEndFormattedTime.isNullOrBlank() -> {
+          val rem = PrayerTimeCalculator.formatRemainingWithoutSeconds(fajrEndEpochMillis - nowMillis)
+          "Ends at $fajrEndFormattedTime ($rem remaining) · Fajr in $cityName"
+        }
+        else -> "Adhan for ${prayerType.displayName} (${prayerType.arabicName}) in $cityName"
       }
 
     val builder =
@@ -167,6 +179,13 @@ object PrayerNotificationManager {
             NotificationCompat.PRIORITY_HIGH
           }
         )
+
+    if (showFajrCountdown && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      builder
+        .setWhen(fajrEndEpochMillis)
+        .setUsesChronometer(true)
+        .setChronometerCountDown(true)
+    }
 
     if (sound == AdhanSound.SILENT) {
       builder.setSilent(true)
@@ -351,6 +370,7 @@ object PrayerNotificationManager {
         location = settings.location,
         authority = settings.effectiveHijriAuthority(),
         adjustmentDays = hijriAdj,
+        allowRemotePakistanAnchor = settings.autoHijriByLocation,
       )
     val effectiveHijriText =
       cachedHijri?.formattedDate
@@ -362,11 +382,22 @@ object PrayerNotificationManager {
         null -> null
         else -> currentPrayer.displayName
       }
+    val fajrEndMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+    val isFajrCurrent = currentPrayer == PrayerType.FAJR && nowMillis < fajrEndMillis
+    val fajrEndFormatted = PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+    val fajrRemainingMillis = maxOf(0L, fajrEndMillis - nowMillis)
+    val fajrChronoBase = elapsedNow + fajrRemainingMillis
+    val fajrRemainingShort = PrayerTimeCalculator.formatRemainingWithoutSeconds(fajrRemainingMillis)
+
     val currentText = currentDisplayName?.let { "Current: $it" } ?: ""
     val nextDisplayName =
       if (next.prayerType == PrayerType.DHUHR && todayIsFriday && !next.isTomorrow) "Jumu'ah"
       else next.prayerType.displayName
     val nextPrefix = "Next: $nextDisplayName ${next.formattedTime}"
+    val collapsedPrimaryPrefix =
+      if (isFajrCurrent) "Fajr ends $fajrEndFormatted" else nextPrefix
+    val collapsedPrimaryChronoBase =
+      if (isFajrCurrent) fajrChronoBase else nextChronoBase
     val jamatDisplayName =
       if (jamatInfo.prayerType == PrayerType.DHUHR && todayIsFriday && !jamatInfo.isTomorrow) "Jumu'ah"
       else jamatInfo.prayerType.displayName
@@ -385,9 +416,9 @@ object PrayerNotificationManager {
           R.id.notif_collapsed_current,
           if (currentPrayer != null) View.VISIBLE else View.GONE,
         )
-        setTextViewText(R.id.notif_collapsed_next, nextPrefix)
+        setTextViewText(R.id.notif_collapsed_next, collapsedPrimaryPrefix)
         setChronometerCountDown(R.id.notif_collapsed_next_countdown, true)
-        setChronometer(R.id.notif_collapsed_next_countdown, nextChronoBase, "(%s)", true)
+        setChronometer(R.id.notif_collapsed_next_countdown, collapsedPrimaryChronoBase, "(%s)", true)
 
         setTextViewText(R.id.notif_collapsed_jamat, jamatPrefix)
         setChronometerCountDown(R.id.notif_collapsed_jamat_countdown, true)
@@ -417,6 +448,16 @@ object PrayerNotificationManager {
           R.id.notif_jamat_group,
           if (settings.showJamatTimings) View.VISIBLE else View.GONE,
         )
+
+        setViewVisibility(
+          R.id.notif_fajr_end_group,
+          if (isFajrCurrent) View.VISIBLE else View.GONE,
+        )
+        if (isFajrCurrent) {
+          setTextViewText(R.id.notif_fajr_end_label, "Fajr ends at $fajrEndFormatted")
+          setChronometerCountDown(R.id.notif_fajr_end_countdown, true)
+          setChronometer(R.id.notif_fajr_end_countdown, fajrChronoBase, "Left %s", true)
+        }
 
         setTextViewText(R.id.notif_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")
         setTextViewText(R.id.notif_time_fajr, fajrStr)
@@ -456,7 +497,11 @@ object PrayerNotificationManager {
 
     val fallbackParts =
       buildList {
-        if (currentText.isNotBlank()) add(currentText)
+        if (isFajrCurrent) {
+          add("Fajr ends $fajrEndFormatted (in $fajrRemainingShort)")
+        } else if (currentText.isNotBlank()) {
+          add(currentText)
+        }
         add("$nextPrefix (in $nextRemaining)")
         if (settings.showJamatTimings) add("$jamatPrefix (in $jamatRemaining)")
       }

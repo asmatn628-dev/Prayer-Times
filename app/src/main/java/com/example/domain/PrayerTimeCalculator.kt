@@ -553,9 +553,9 @@ object PrayerTimeCalculator {
     return 2.0 * r * asin(min(1.0, sqrt(a)))
   }
 
-  private data class HijriYmd(val year: Int, val monthOneBased: Int, val day: Int)
+  internal data class HijriYmd(val year: Int, val monthOneBased: Int, val day: Int)
 
-  private fun toUmmAlQuraHijri(year: Int, month: Int, day: Int, adjustmentDays: Int): HijriYmd? {
+  internal fun toUmmAlQuraHijri(year: Int, month: Int, day: Int, adjustmentDays: Int): HijriYmd? {
     val adjCal = Calendar.getInstance().apply {
       set(Calendar.YEAR, year)
       set(Calendar.MONTH, month - 1)

@@ -45,6 +45,28 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
           if (prayerType != null) {
             val alertConfig = settings.alertFor(prayerType)
             if (alertConfig.enabled) {
+              var fajrEndEpoch: Long? = null
+              var fajrEndFormatted: String? = null
+              if (prayerType == PrayerType.FAJR && offsetMinutes == 0) {
+                val tz = java.util.TimeZone.getTimeZone(settings.location.timeZoneId)
+                val nowCal = java.util.Calendar.getInstance(tz)
+                val today =
+                  com.example.domain.PrayerTimeCalculator.calculateDay(
+                    year = nowCal.get(java.util.Calendar.YEAR),
+                    month = nowCal.get(java.util.Calendar.MONTH) + 1,
+                    day = nowCal.get(java.util.Calendar.DAY_OF_MONTH),
+                    latitude = settings.location.latitude,
+                    longitude = settings.location.longitude,
+                    timeZoneId = settings.location.timeZoneId,
+                    method = settings.calculationMethod,
+                    asrMethod = settings.asrMethod,
+                    highLatitudeMethod = settings.highLatitudeMethod,
+                  )
+                fajrEndEpoch =
+                  com.example.domain.PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+                fajrEndFormatted =
+                  com.example.domain.PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+              }
               PrayerNotificationManager.showPrayerReminder(
                 context = appContext,
                 prayerType = prayerType,
@@ -52,6 +74,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 cityName = cityName,
                 sound = if (soundId != null) AdhanSound.fromId(soundId) else alertConfig.sound,
                 offsetMinutes = offsetMinutes,
+                fajrEndEpochMillis = fajrEndEpoch,
+                fajrEndFormattedTime = fajrEndFormatted,
               )
             }
           }

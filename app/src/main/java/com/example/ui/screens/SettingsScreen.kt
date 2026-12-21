@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AsrJuristicMethod
 import com.example.model.CalculationMethod
@@ -94,6 +96,7 @@ fun SettingsScreen(
   onEditFajrEndReminder: () -> Unit = {},
   onEditJumuahJamat: () -> Unit = {},
   onRequestExactAlarmPermission: () -> Unit = {},
+  onCheckForUpdates: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -766,6 +769,34 @@ fun SettingsScreen(
           }
         }
         Spacer(modifier = Modifier.height(12.dp))
+      }
+
+      // App version & remote update check
+      item {
+        SectionLabel("App & Updates")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          val updateSubtitle =
+            when {
+              uiState.isCheckingUpdate -> "Checking for updates..."
+              uiState.availableUpdate != null ->
+                "Update available: v${uiState.availableUpdate.version} (build ${uiState.availableUpdate.build})"
+              else -> "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · Tap to check"
+            }
+          SettingsNavRow(
+            icon = Icons.Outlined.SystemUpdate,
+            title = "Check for Updates",
+            subtitle = updateSubtitle,
+            onClick = onCheckForUpdates,
+            testTag = "settings_check_updates_row",
+          )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
       }
     }
   }

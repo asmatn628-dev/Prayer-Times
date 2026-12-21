@@ -655,5 +655,115 @@ class PrayerCalculatorUnitTest {
     assertEquals(true, defaults.fajrEndReminderEnabled)
     assertEquals(15, defaults.fajrEndReminderMinutesBefore)
   }
+
+  @Test
+  fun `parses r2 version json and compares newer builds accurately`() {
+    val json =
+      """
+      {
+        "version": "1.2.0",
+        "build": 5,
+        "playStoreUrl": "https://play.google.com/store/apps/details?id=com.timing.prayer",
+        "forceUpdate": false,
+        "whatsNew": [
+          "Added R2 update check",
+          "Added Pakistan Hijri anchor"
+        ],
+        "pakistanHijri": {
+          "gregorianStartDate": "2026-12-10",
+          "hijriYear": 1448,
+          "hijriMonth": 7,
+          "hijriDay": 1,
+          "hijriMonthName": "Rajab",
+          "updatedAt": "2026-12-10T00:00:00Z"
+        }
+      }
+      """.trimIndent()
+
+    val parsed = com.example.data.RemoteVersionConfigHelper.parseVersionJson(json)
+    assertTrue(parsed != null)
+    assertEquals("1.2.0", parsed!!.version)
+    assertEquals(5, parsed.build)
+    assertEquals(2, parsed.whatsNew.size)
+    assertEquals("2026-12-10", parsed.pakistanHijri?.gregorianStartDate)
+    assertEquals(7, parsed.pakistanHijri?.hijriMonth)
+    assertEquals(1, parsed.pakistanHijri?.hijriDay)
+
+    assertEquals(
+      true,
+      com.example.data.RemoteVersionConfigHelper.isNewerVersion(parsed, installedBuild = 4, installedVersion = "1.2.0"),
+    )
+    assertEquals(
+      false,
+      com.example.data.RemoteVersionConfigHelper.isNewerVersion(parsed, installedBuild = 5, installedVersion = "1.2.0"),
+    )
+    assertEquals(
+      false,
+      com.example.data.RemoteVersionConfigHelper.isNewerVersion(parsed, installedBuild = 6, installedVersion = "1.0.0"),
+    )
+    assertEquals(
+      true,
+      com.example.data.RemoteVersionConfigHelper.isNewerVersion(parsed, installedBuild = 5, installedVersion = "1.1.9"),
+    )
+  }
+
+  @Test
+  fun `pakistan hijri anchor advances from 1st of month and preserves manual user override`() {
+    val anchor =
+      com.example.data.PakistanHijriAnchor(
+        gregorianStartDate = "2026-12-10",
+        hijriYear = 1448,
+        hijriMonth = 7,
+        hijriDay = 1,
+        hijriMonthName = "Rajab",
+      )
+
+    val day1 = com.example.data.RemoteVersionConfigHelper.resolvePakistanHijriDate(2026, 12, 10, anchor)
+    assertEquals(1, day1?.hijriDay)
+    assertEquals(7, day1?.hijriMonthNumber)
+    assertEquals(1448, day1?.hijriYear)
+    assertEquals("1 Rajab 1448 AH", day1?.formattedDate)
+
+    val day15 = com.example.data.RemoteVersionConfigHelper.resolvePakistanHijriDate(2026, 12, 24, anchor)
+    assertEquals(15, day15?.hijriDay)
+    assertEquals(7, day15?.hijriMonthNumber)
+
+    // 29 days later -> 30 Rajab or 1 Sha'ban depending on aligned lunar month length
+    val day30 = com.example.data.RemoteVersionConfigHelper.resolvePakistanHijriDate(2027, 1, 8, anchor)
+    assertTrue(day30 != null)
+    assertTrue(
+      (day30!!.hijriMonthNumber == 7 && day30.hijriDay == 30) ||
+        (day30.hijriMonthNumber == 8 && day30.hijriDay == 1),
+    )
+
+    // Day after -> strictly advances by 1 lunar day
+    val nextDay = com.example.data.RemoteVersionConfigHelper.resolvePakistanHijriDate(2027, 1, 9, anchor)
+    assertTrue(nextDay != null)
+    assertEquals(8, nextDay!!.hijriMonthNumber)
+
+    val pakistan =
+      com.example.model.SavedLocation(
+        latitude = 29.1036,
+        longitude = 70.3297,
+        cityName = "Rajanpur",
+        countryName = "Pakistan",
+        timeZoneId = "Asia/Karachi",
+      )
+    val makkah = com.example.model.SavedLocation()
+
+    assertEquals(
+      true,
+      com.example.data.RemoteVersionConfigHelper.shouldApplyPakistanAnchor(pakistan, autoHijriByLocation = true),
+    )
+    assertEquals(
+      false,
+      com.example.data.RemoteVersionConfigHelper.shouldApplyPakistanAnchor(pakistan, autoHijriByLocation = false),
+    )
+    assertEquals(
+      false,
+      com.example.data.RemoteVersionConfigHelper.shouldApplyPakistanAnchor(makkah, autoHijriByLocation = true),
+    )
+  }
 }
+
 

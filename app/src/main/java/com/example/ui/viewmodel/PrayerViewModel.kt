@@ -3,13 +3,17 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.DailyHadith
 import com.example.data.DailyHadithHelper
 import com.example.data.HijriDateHelper
 import com.example.data.HijriDateResult
 import com.example.data.LocationHelper
 import com.example.data.OfflineCitiesDirectory
+import com.example.data.PakistanHijriAnchor
 import com.example.data.PrayerPreferencesRepository
+import com.example.data.RemoteVersionConfig
+import com.example.data.RemoteVersionConfigHelper
 import com.example.domain.HijriCalendarAuthority
 import com.example.domain.JamatInfo
 import com.example.domain.LocationMethodResolver
@@ -92,6 +96,11 @@ data class PrayerUiState(
   val locationMessage: String? = null,
   val previewingSound: AdhanSound? = null,
   val exactAlarmsAllowed: Boolean = true,
+  val availableUpdate: RemoteVersionConfig? = null,
+  val showUpdateDialog: Boolean = false,
+  val isCheckingUpdate: Boolean = false,
+  val updateCheckMessage: String? = null,
+  val pakistanHijriAnchor: PakistanHijriAnchor? = null,
 ) {
   companion object {
     fun currentCalendarMonth(): CalendarMonthState {
@@ -125,9 +134,20 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   private val hijriLoading = MutableStateFlow(false)
   private val hijriCacheVersion = MutableStateFlow(0L)
   private val exactAlarmsAllowed = MutableStateFlow(PrayerAlarmScheduler.canScheduleExactAlarms(appContext))
+  private val updateState = MutableStateFlow(UpdateStatusBundle())
   private var hadithAlternateStep = 0
   private var hijriFetchJob: Job? = null
   private var calendarPrefetchJob: Job? = null
+  private var versionCheckJob: Job? = null
+  private var lastVersionCheckMillis = 0L
+
+  private data class UpdateStatusBundle(
+    val availableUpdate: RemoteVersionConfig? = null,
+    val showUpdateDialog: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val updateCheckMessage: String? = null,
+    val pakistanHijriAnchor: PakistanHijriAnchor? = null,
+  )
 
   private val tickerFlow = flow {
     while (true) {
@@ -155,6 +175,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         exactAlarmsAllowed,
         hijriLoading,
         hijriCacheVersion,
+        updateState,
       ) { values ->
       StatusBundle(
         isFetchingGps = values[0] as Boolean,
@@ -166,6 +187,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         exactAlarmsAllowed = values[6] as Boolean,
         isRefreshingHijri = values[7] as Boolean,
         hijriCacheVersion = values[8] as Long,
+        updateStatus = values[9] as UpdateStatusBundle,
       )
     }
 
@@ -179,6 +201,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     val exactAlarmsAllowed: Boolean,
     val isRefreshingHijri: Boolean,
     val hijriCacheVersion: Long,
+    val updateStatus: UpdateStatusBundle,
   )
 
   private val persistenceBundleFlow =
@@ -317,15 +340,27 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             location = settings.location,
             authority = hijriAuthority,
             adjustmentDays = hijriAdjustment,
+            allowRemotePakistanAnchor = settings.autoHijriByLocation,
           )
+
+        val liveHijriMatchesMode =
+          status.liveHijri?.let { res ->
+            res.dateKey == effectiveHijriDateKey &&
+              res.locationKey == hijriLocKey &&
+              !(res.regionLabel == "Pakistan Moon Sighting" && !settings.autoHijriByLocation)
+          } ?: false
+        val cachedHijriMatchesMode =
+          cachedHijri?.let { res ->
+            res.dateKey == effectiveHijriDateKey &&
+              res.locationKey == hijriLocKey &&
+              !(res.regionLabel == "Pakistan Moon Sighting" && !settings.autoHijriByLocation)
+          } ?: false
 
         val activeHijri =
           when {
-            status.liveHijri?.dateKey == effectiveHijriDateKey &&
-              status.liveHijri.locationKey == hijriLocKey -> status.liveHijri
+            liveHijriMatchesMode -> status.liveHijri
             cachedMonthHijri != null -> cachedMonthHijri
-            cachedHijri?.dateKey == effectiveHijriDateKey &&
-              cachedHijri.locationKey == hijriLocKey -> cachedHijri
+            cachedHijriMatchesMode -> cachedHijri
             else -> null
           }
 
@@ -386,6 +421,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 location = settings.location,
                 authority = hijriAuthority,
                 adjustmentDays = hijriAdjustment,
+                allowRemotePakistanAnchor = settings.autoHijriByLocation,
               )
             if (cachedDay != null) {
               daySched.copy(
@@ -454,6 +490,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
           locationMessage = status.locationMessage,
           previewingSound = status.previewingSound,
           exactAlarmsAllowed = status.exactAlarmsAllowed,
+          availableUpdate = status.updateStatus.availableUpdate,
+          showUpdateDialog = status.updateStatus.showUpdateDialog,
+          isCheckingUpdate = status.updateStatus.isCheckingUpdate,
+          updateCheckMessage = status.updateStatus.updateCheckMessage,
+          pakistanHijriAnchor = status.updateStatus.pakistanHijriAnchor,
         )
       }
       .stateIn(
@@ -463,6 +504,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       )
 
   init {
+    updateState.value =
+      updateState.value.copy(
+        pakistanHijriAnchor = RemoteVersionConfigHelper.getCachedPakistanHijriAnchor(appContext),
+      )
+    checkRemoteVersionConfig(force = false)
     viewModelScope.launch {
       repository.settingsFlow.collect { settings ->
         PrayerAlarmScheduler.scheduleUpcomingAlarms(appContext, settings)
@@ -642,6 +688,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
               authority = settings.effectiveHijriAuthority(),
               adjustmentDays = settings.effectiveHijriAdjustment(),
               forceRefresh = forceRefresh,
+              allowRemotePakistanAnchor = settings.autoHijriByLocation,
             )
           liveHijriResult.value = result
           hijriCacheVersion.value = hijriCacheVersion.value + 1L
@@ -658,6 +705,188 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     if (!uiState.value.isHijriFromWeb) {
       refreshTodayHijriFromWeb(forceRefresh = false)
     }
+  }
+
+  fun checkRemoteVersionOnAppOpen() {
+    if (System.currentTimeMillis() - lastVersionCheckMillis < 3_000L) return
+    checkRemoteVersionConfig(force = false)
+  }
+
+  fun checkForUpdatesManually() {
+    checkRemoteVersionConfig(force = true)
+  }
+
+  fun dismissUpdateDialog() {
+    val current = updateState.value
+    if (current.availableUpdate?.forceUpdate == true) return
+    updateState.value = current.copy(showUpdateDialog = false)
+  }
+
+  fun clearUpdateCheckMessage() {
+    updateState.value = updateState.value.copy(updateCheckMessage = null)
+  }
+
+  private fun checkRemoteVersionConfig(force: Boolean) {
+    val endpoint = RemoteVersionConfigHelper.configuredEndpointUrl()
+    if (endpoint.isEmpty()) {
+      if (force) {
+        updateState.value =
+          updateState.value.copy(
+            isCheckingUpdate = false,
+            updateCheckMessage = "Update URL is not configured yet (set VERSION_JSON_URL).",
+          )
+      }
+      return
+    }
+    if (!force && versionCheckJob?.isActive == true) return
+    lastVersionCheckMillis = System.currentTimeMillis()
+    versionCheckJob?.cancel()
+    versionCheckJob =
+      viewModelScope.launch {
+        updateState.value = updateState.value.copy(isCheckingUpdate = true)
+        try {
+          val config = RemoteVersionConfigHelper.fetchVersionConfig(appContext, endpoint)
+          if (config == null) {
+            if (force) {
+              updateState.value =
+                updateState.value.copy(
+                  isCheckingUpdate = false,
+                  updateCheckMessage = "Could not check for updates right now.",
+                )
+            } else {
+              updateState.value = updateState.value.copy(isCheckingUpdate = false)
+            }
+            return@launch
+          }
+
+          val newAnchor = config.pakistanHijri
+          val hasNewer =
+            RemoteVersionConfigHelper.isNewerVersion(
+              remote = config,
+              installedBuild = BuildConfig.VERSION_CODE,
+              installedVersion = BuildConfig.VERSION_NAME,
+            )
+
+          updateState.value =
+            updateState.value.copy(
+              isCheckingUpdate = false,
+              availableUpdate = if (hasNewer) config else null,
+              showUpdateDialog = hasNewer,
+              pakistanHijriAnchor = newAnchor,
+              updateCheckMessage =
+                when {
+                  force && hasNewer -> null
+                  force && !hasNewer ->
+                    "You are on the latest version (v${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE})."
+                  else -> null
+                },
+            )
+
+          // Immediately refresh Hijri date display, notifications, and widgets with updated Pakistan anchor
+          liveHijriResult.value = null
+          hijriCacheVersion.value = hijriCacheVersion.value + 1L
+          val settings = repository.getCurrentSettings()
+          PrayerNotificationManager.syncPersistentPanel(appContext, settings)
+          PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+        } catch (_: Throwable) {
+          updateState.value =
+            updateState.value.copy(
+              isCheckingUpdate = false,
+              updateCheckMessage = if (force) "Could not check for updates right now." else null,
+            )
+        }
+      }
+  }
+
+  fun checkRemoteVersionOnAppOpen() {
+    if (System.currentTimeMillis() - lastVersionCheckMillis < 3_000L) return
+    checkRemoteVersionConfig(force = false)
+  }
+
+  fun checkForUpdatesManually() {
+    checkRemoteVersionConfig(force = true)
+  }
+
+  fun dismissUpdateDialog() {
+    val current = updateState.value
+    if (current.availableUpdate?.forceUpdate == true) return
+    updateState.value = current.copy(showUpdateDialog = false)
+  }
+
+  fun clearUpdateCheckMessage() {
+    updateState.value = updateState.value.copy(updateCheckMessage = null)
+  }
+
+  private fun checkRemoteVersionConfig(force: Boolean) {
+    val endpoint = RemoteVersionConfigHelper.configuredEndpointUrl()
+    if (endpoint.isEmpty()) {
+      if (force) {
+        updateState.value =
+          updateState.value.copy(
+            isCheckingUpdate = false,
+            updateCheckMessage = "Update URL is not configured yet (set VERSION_JSON_URL).",
+          )
+      }
+      return
+    }
+    if (!force && versionCheckJob?.isActive == true) return
+    lastVersionCheckMillis = System.currentTimeMillis()
+    versionCheckJob?.cancel()
+    versionCheckJob =
+      viewModelScope.launch {
+        updateState.value = updateState.value.copy(isCheckingUpdate = true)
+        try {
+          val config = RemoteVersionConfigHelper.fetchVersionConfig(appContext, endpoint)
+          if (config == null) {
+            if (force) {
+              updateState.value =
+                updateState.value.copy(
+                  isCheckingUpdate = false,
+                  updateCheckMessage = "Could not check for updates right now.",
+                )
+            } else {
+              updateState.value = updateState.value.copy(isCheckingUpdate = false)
+            }
+            return@launch
+          }
+
+          val newAnchor = config.pakistanHijri
+          val hasNewer =
+            RemoteVersionConfigHelper.isNewerVersion(
+              remote = config,
+              installedBuild = BuildConfig.VERSION_CODE,
+              installedVersion = BuildConfig.VERSION_NAME,
+            )
+
+          updateState.value =
+            updateState.value.copy(
+              isCheckingUpdate = false,
+              availableUpdate = if (hasNewer) config else null,
+              showUpdateDialog = hasNewer,
+              pakistanHijriAnchor = newAnchor,
+              updateCheckMessage =
+                when {
+                  force && hasNewer -> null
+                  force && !hasNewer ->
+                    "You are on the latest version (v${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE})."
+                  else -> null
+                },
+            )
+
+          // Immediately refresh Hijri date display, notifications, and widgets with updated Pakistan anchor
+          liveHijriResult.value = null
+          hijriCacheVersion.value = hijriCacheVersion.value + 1L
+          val settings = repository.getCurrentSettings()
+          PrayerNotificationManager.syncPersistentPanel(appContext, settings)
+          PrayerWidgetProvider.updateAllWidgets(appContext, settings)
+        } catch (_: Throwable) {
+          updateState.value =
+            updateState.value.copy(
+              isCheckingUpdate = false,
+              updateCheckMessage = if (force) "Could not check for updates right now." else null,
+            )
+        }
+      }
   }
 
   fun setHadithLanguage(language: HadithLanguage) {
@@ -817,10 +1046,14 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun setAutoHijriByLocation(enabled: Boolean) {
+    liveHijriResult.value = null
+    hijriCacheVersion.value = hijriCacheVersion.value + 1L
     viewModelScope.launch { repository.setAutoHijriByLocation(enabled) }
   }
 
   fun setHijriDayOffset(offset: Int) {
+    liveHijriResult.value = null
+    hijriCacheVersion.value = hijriCacheVersion.value + 1L
     viewModelScope.launch { repository.setHijriDayOffset(offset) }
   }
 
@@ -912,6 +1145,13 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       } else {
         "--:--"
       }
+    var fajrEndEpoch: Long? = null
+    var fajrEndFormatted: String? = null
+    if (prayer == PrayerType.FAJR && today != null) {
+      val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+      fajrEndEpoch = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+      fajrEndFormatted = PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+    }
     PrayerNotificationManager.showPrayerReminder(
       context = appContext,
       prayerType = prayer,
@@ -919,6 +1159,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       cityName = settings.location.cityName,
       sound = config.sound,
       offsetMinutes = config.offsetMinutes,
+      fajrEndEpochMillis = fajrEndEpoch,
+      fajrEndFormattedTime = fajrEndFormatted,
     )
   }
 

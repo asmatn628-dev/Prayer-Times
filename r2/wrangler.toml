@@ -1,0 +1,7 @@
+name = "prayer-times-version-worker"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[r2_buckets]]
+binding = "VERSION_BUCKET"
+bucket_name = "prayer-times-config"

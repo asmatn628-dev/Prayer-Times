@@ -1,0 +1,20 @@
+{
+  "version": "1.0",
+  "build": 1,
+  "playStoreUrl": "https://play.google.com/store/apps/details?id=com.timing.prayer",
+  "forceUpdate": false,
+  "whatsNew": [
+    "Prayer end times added for all five daily prayers",
+    "15-minute Fajr end-time reminder notification",
+    "Live Fajr remaining countdown on Dashboard, notifications, and widgets",
+    "Remote Pakistan Islamic date anchor support"
+  ],
+  "pakistanHijri": {
+    "gregorianStartDate": "2026-12-10",
+    "hijriYear": 1448,
+    "hijriMonth": 7,
+    "hijriDay": 1,
+    "hijriMonthName": "Rajab",
+    "updatedAt": "2026-12-10T00:00:00Z"
+  }
+}

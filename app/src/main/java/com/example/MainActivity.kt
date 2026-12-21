@@ -62,6 +62,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.RemoteVersionConfigHelper
+import com.example.domain.LocationMethodResolver
+import com.example.data.RemoteVersionConfigHelper
+import com.example.domain.LocationMethodResolver
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
 import com.example.ui.components.FajrEndReminderEditorSheet
@@ -71,6 +75,8 @@ import com.example.ui.components.LocationPickerSheet
 import com.example.ui.components.MosqueJamatOverviewSheet
 import com.example.ui.components.PrayerAlertEditorSheet
 import com.example.ui.components.SharePrayerCardSheet
+import com.example.ui.components.UpdateAvailableDialog
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.QiblaScreen
 import com.example.ui.screens.SettingsScreen
@@ -176,6 +182,22 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
     }
   }
 
+  LaunchedEffect(uiState.updateCheckMessage) {
+    val msg = uiState.updateCheckMessage
+    if (msg != null) {
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearUpdateCheckMessage()
+    }
+  }
+
+  LaunchedEffect(uiState.updateCheckMessage) {
+    val msg = uiState.updateCheckMessage
+    if (msg != null) {
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearUpdateCheckMessage()
+    }
+  }
+
   fun handleRefreshGps() {
     if (viewModel.hasLocationPermission()) {
       viewModel.refreshGpsLocation()
@@ -207,7 +229,9 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
+      if (event == Lifecycle.Event.ON_START) {
+        viewModel.checkRemoteVersionOnAppOpen()
+      } else if (event == Lifecycle.Event.ON_RESUME) {
         viewModel.refreshExactAlarmStatusAndSync()
         viewModel.refreshHijriIfOffline()
       }
@@ -337,6 +361,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onRefreshHadith = { viewModel.refreshDailyHadithFromWeb(forceAlternate = true) },
                 onEditJumuahJamat = { editingJumuahJamat = true },
                 onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
+                onCheckForUpdates = viewModel::checkForUpdatesManually,
               )
             }
             composable(ROUTE_QIBLA) {
@@ -390,6 +415,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 },
                 onEditJumuahJamat = { editingJumuahJamat = true },
                 onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
+                onCheckForUpdates = viewModel::checkForUpdatesManually,
               )
             }
           }
@@ -409,6 +435,18 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
     }
 
     if (showHijriAdjustDialog) {
+      val pkAnchorNote =
+        uiState.pakistanHijriAnchor?.let { anchor ->
+          if (uiState.settings.autoHijriByLocation &&
+            LocationMethodResolver.isPakistanLocation(uiState.settings.location)
+          ) {
+            val monthLabel =
+              anchor.hijriMonthName.ifBlank { "Month ${anchor.hijriMonth}" }
+            "Pakistan anchor: ${anchor.hijriDay} $monthLabel ${anchor.hijriYear} AH starts ${anchor.gregorianStartDate}"
+          } else {
+            null
+          }
+        }
       HijriAdjustmentDialog(
         settings = uiState.settings,
         currentHijriDisplay = uiState.todayHijriDisplay,
@@ -419,6 +457,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
         isHijriFromWeb = uiState.isHijriFromWeb,
         isRefreshingHijri = uiState.isRefreshingHijri,
         onRefreshHijri = { viewModel.refreshTodayHijriFromWeb(forceRefresh = true) },
+        pakistanAnchorNote = pkAnchorNote,
       )
     }
 
@@ -515,6 +554,19 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
           }
         },
         onDismiss = { showShareCardSheet = false },
+      )
+    }
+
+    val pendingUpdate = uiState.availableUpdate
+    if (uiState.showUpdateDialog && pendingUpdate != null) {
+      UpdateAvailableDialog(
+        update = pendingUpdate,
+        installedVersion = BuildConfig.VERSION_NAME,
+        installedBuild = BuildConfig.VERSION_CODE,
+        onOpenPlayStore = {
+          RemoteVersionConfigHelper.openPlayStore(context, pendingUpdate.playStoreUrl)
+        },
+        onDismiss = viewModel::dismissUpdateDialog,
       )
     }
   }

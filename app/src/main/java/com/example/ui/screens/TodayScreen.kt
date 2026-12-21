@@ -335,6 +335,49 @@ fun TodayScreen(
                 }
               }
 
+              // Fajr Remaining Time Banner (shown ONLY during Fajr before Sunrise)
+              if (uiState.currentPrayer == PrayerType.FAJR && schedule != null) {
+                val sunriseEpoch = PrayerTimeCalculator.prayerEpochMillis(schedule, PrayerType.SUNRISE, tz)
+                val fajrRemainingMillis = (sunriseEpoch - uiState.nowEpochMillis).coerceAtLeast(0L)
+                val sunriseFormatted =
+                  PrayerTimeCalculator.formatMinutes(schedule.sunriseMinutes, settings.use24HourFormat)
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = Color.White.copy(alpha = 0.16f),
+                  border = BorderStroke(1.dp, sanctuaryColors.goldAccent.copy(alpha = 0.65f)),
+                  modifier = Modifier.fillMaxWidth().testTag("hero_fajr_remaining_banner"),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                      Icon(
+                        imageVector = Icons.Outlined.WbTwilight,
+                        contentDescription = null,
+                        tint = sanctuaryColors.goldAccent,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text(
+                        text = "Fajr ends in ${PrayerTimeCalculator.formatCountdown(fajrRemainingMillis)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                      text = sunriseFormatted,
+                      style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+                      color = sanctuaryColors.goldAccent,
+                    )
+                  }
+                }
+              }
+
               // Active Jamat Window Highlight Banner (when prayer start has begun and Jamat is upcoming)
               if (settings.showJamatTimings && activeJamat != null && activeJamat.isInActiveJamatWindow) {
                 Surface(
@@ -755,6 +798,13 @@ fun TodayScreen(
               ""
             }
 
+          val fajrRemainingText =
+            if (prayer == PrayerType.FAJR && isCurrent && uiState.nowEpochMillis < sunriseEpoch) {
+              PrayerTimeCalculator.formatCountdown(sunriseEpoch - uiState.nowEpochMillis)
+            } else {
+              null
+            }
+
           PrayerRowCard(
             prayer = prayer,
             displayTitleOverride = if (isFridayJumuah) "Jumu'ah (Dhuhr)" else null,
@@ -762,6 +812,7 @@ fun TodayScreen(
             jamatLabelPrefix = if (isFridayJumuah) "Jumu'ah Jamat" else "Jamat",
             timeText = timeText,
             endTimeText = endTimeText,
+            endRemainingText = fajrRemainingText,
             endAlertNote =
               if (prayer == PrayerType.FAJR && settings.fajrEndReminderEnabled) {
                 "End alert: ${settings.fajrEndReminderMinutesBefore}m before"
@@ -1104,6 +1155,7 @@ private fun PrayerRowCard(
   prayer: PrayerType,
   timeText: String,
   endTimeText: String? = null,
+  endRemainingText: String? = null,
   endAlertNote: String? = null,
   isCurrent: Boolean,
   isInJamatWindow: Boolean,
@@ -1289,6 +1341,16 @@ private fun PrayerRowCard(
               maxLines = 1,
               softWrap = false,
               modifier = Modifier.testTag("prayer_end_time_${prayer.name.lowercase()}"),
+            )
+          }
+          if (endRemainingText != null) {
+            Text(
+              text = "Left $endRemainingText",
+              style = TabularTimeStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.testTag("prayer_end_remaining_${prayer.name.lowercase()}"),
             )
           }
         }

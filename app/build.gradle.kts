@@ -21,6 +21,23 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    val envFile = rootProject.file(".env")
+    val envVersionUrl =
+      if (envFile.exists()) {
+        envFile
+          .readLines()
+          .firstOrNull { it.trimStart().startsWith("VERSION_JSON_URL=") }
+          ?.substringAfter("=")
+          ?.trim()
+          ?.trim('"', '\'')
+      } else {
+        null
+      }
+    val rawVersionJsonUrl =
+      (System.getenv("VERSION_JSON_URL") ?: envVersionUrl ?: "").trim().trim('"', '\'')
+    val escapedVersionJsonUrl = rawVersionJsonUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "VERSION_JSON_URL", "\"$escapedVersionJsonUrl\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -79,6 +96,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("VERSION_JSON_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
