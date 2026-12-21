@@ -64,6 +64,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
+import com.example.ui.components.FajrEndReminderEditorSheet
 import com.example.ui.components.HijriAdjustmentDialog
 import com.example.ui.components.JamatEditorSheet
 import com.example.ui.components.LocationPickerSheet
@@ -139,6 +140,7 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
   var editingPrayerJamat by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var editingJumuahJamat by rememberSaveable { mutableStateOf(false) }
   var editingPrayerAlert by rememberSaveable { mutableStateOf<PrayerType?>(null) }
+  var editingFajrEndReminder by rememberSaveable { mutableStateOf(false) }
   var pendingEnablePersistentPanel by remember { mutableStateOf(false) }
 
   val locationPermissionLauncher =
@@ -380,6 +382,12 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onShowJamatChange = viewModel::setShowJamatTimings,
                 onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
+                onEditFajrEndReminder = {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  editingFajrEndReminder = true
+                },
                 onEditJumuahJamat = { editingJumuahJamat = true },
                 onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
               )
@@ -471,6 +479,28 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
         onStopPreview = viewModel::stopSoundPreview,
         onSendTestNotification = { viewModel.sendTestNotification(prayerToEdit) },
         onDismiss = { editingPrayerAlert = null },
+      )
+    }
+
+    if (editingFajrEndReminder) {
+      val sunriseText =
+        uiState.todaySchedule?.let { sched ->
+          com.example.domain.PrayerTimeCalculator.formatMinutes(
+            sched.sunriseMinutes,
+            uiState.settings.use24HourFormat,
+          )
+        }
+      FajrEndReminderEditorSheet(
+        enabled = uiState.settings.fajrEndReminderEnabled,
+        minutesBefore = uiState.settings.fajrEndReminderMinutesBefore,
+        sound = uiState.settings.fajrEndReminderSound,
+        sunriseTimeText = sunriseText,
+        previewingSound = uiState.previewingSound,
+        onChanged = { en, mins, snd -> viewModel.updateFajrEndReminder(en, mins, snd) },
+        onPreviewSound = viewModel::previewSound,
+        onStopPreview = viewModel::stopSoundPreview,
+        onSendTestNotification = viewModel::sendTestFajrEndNotification,
+        onDismiss = { editingFajrEndReminder = false },
       )
     }
 

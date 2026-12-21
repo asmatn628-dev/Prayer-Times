@@ -213,8 +213,10 @@ fun CalendarScreen(
                 modifier = Modifier.weight(1.1f),
               )
               if (selectedSchedule != null) {
+                val nextDaySched = schedules.firstOrNull { it.day == selectedSchedule.day + 1 }
                 SelectedDayScheduleCard(
                   schedule = selectedSchedule,
+                  nextDaySchedule = nextDaySched,
                   use24h = uiState.settings.use24HourFormat,
                   modifier = Modifier.weight(0.9f),
                 )
@@ -238,8 +240,10 @@ fun CalendarScreen(
           }
           if (selectedSchedule != null) {
             item {
+              val nextDaySched = schedules.firstOrNull { it.day == selectedSchedule.day + 1 }
               SelectedDayScheduleCard(
                 schedule = selectedSchedule,
+                nextDaySchedule = nextDaySched,
                 use24h = uiState.settings.use24HourFormat,
                 modifier = Modifier.fillMaxWidth(),
               )
@@ -430,6 +434,7 @@ private fun MonthGridCard(
 @Composable
 private fun SelectedDayScheduleCard(
   schedule: DailyPrayerSchedule,
+  nextDaySchedule: DailyPrayerSchedule? = null,
   use24h: Boolean,
   modifier: Modifier = Modifier,
 ) {
@@ -498,11 +503,25 @@ private fun SelectedDayScheduleCard(
               if (prayer.isObligatory) MaterialTheme.colorScheme.onSurface
               else MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Text(
-            text = PrayerTimeCalculator.formatMinutes(schedule.minutesFor(prayer), use24h),
-            style = TabularTimeStyle,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
+          val endTimeText =
+            PrayerTimeCalculator.endMinutesFor(schedule, prayer, nextDaySchedule)
+              ?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, use24h) }
+          Column(horizontalAlignment = Alignment.End) {
+            Text(
+              text = PrayerTimeCalculator.formatMinutes(schedule.minutesFor(prayer), use24h),
+              style = TabularTimeStyle,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (endTimeText != null) {
+              Text(
+                text = "Ends $endTimeText",
+                style = TabularTimeStyle.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+          }
         }
         if (idx < PrayerType.entries.lastIndex) {
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

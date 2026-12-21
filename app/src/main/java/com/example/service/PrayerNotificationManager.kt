@@ -186,6 +186,68 @@ object PrayerNotificationManager {
     }
   }
 
+  fun showFajrEndReminder(
+    context: Context,
+    endTimeFormatted: String,
+    cityName: String,
+    sound: AdhanSound,
+    minutesBefore: Int,
+  ) {
+    if (!hasNotificationPermission(context)) return
+    ensureChannels(context)
+
+    val launchIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    val contentPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        PrayerAlarmScheduler.FAJR_END_REMINDER_REQUEST_CODE,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val title = "Fajr ends in $minutesBefore min ($endTimeFormatted)"
+    val subtitle = "Sunrise at $endTimeFormatted in $cityName · Complete Fajr prayer soon"
+
+    val builder =
+      NotificationCompat.Builder(context, channelIdForSound(sound))
+        .setSmallIcon(R.drawable.ic_stat_prayer)
+        .setColor(NOTIFICATION_BRAND_COLOR)
+        .setContentTitle(title)
+        .setContentText(subtitle)
+        .setContentIntent(contentPendingIntent)
+        .setAutoCancel(true)
+        .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setPriority(
+          if (sound == AdhanSound.SILENT) {
+            NotificationCompat.PRIORITY_DEFAULT
+          } else {
+            NotificationCompat.PRIORITY_HIGH
+          }
+        )
+
+    if (sound == AdhanSound.SILENT) {
+      builder.setSilent(true)
+    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      when {
+        sound == AdhanSound.DEFAULT_SYSTEM ->
+          builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+        sound.rawResId != null ->
+          builder.setSound(Uri.parse("android.resource://${context.packageName}/${sound.rawResId}"))
+      }
+    }
+
+    try {
+      NotificationManagerCompat.from(context)
+        .notify(PrayerAlarmScheduler.FAJR_END_REMINDER_REQUEST_CODE, builder.build())
+    } catch (_: SecurityException) {
+      // Permission revoked
+    }
+  }
+
   fun cancelPersistentPanel(context: Context) {
     NotificationManagerCompat.from(context).cancel(ONGOING_PANEL_NOTIFICATION_ID)
   }

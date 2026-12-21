@@ -1094,3 +1094,186 @@ fun HijriAdjustmentDialog(
     },
   )
 }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FajrEndReminderEditorSheet(
+  enabled: Boolean,
+  minutesBefore: Int,
+  sound: AdhanSound,
+  sunriseTimeText: String?,
+  previewingSound: AdhanSound?,
+  onChanged: (enabled: Boolean, minutesBefore: Int, sound: AdhanSound) -> Unit,
+  onPreviewSound: (AdhanSound) -> Unit,
+  onStopPreview: () -> Unit,
+  onSendTestNotification: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val minuteOptions = listOf(5, 10, 15, 20, 30)
+
+  ModalBottomSheet(
+    onDismissRequest = {
+      onStopPreview()
+      onDismiss()
+    },
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 28.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Fajr End Reminder",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text =
+              if (sunriseTimeText != null) {
+                "Alert before Sunrise ($sunriseTimeText) so Fajr is not missed"
+              } else {
+                "Alert before Sunrise so Fajr is not missed"
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(
+          checked = enabled,
+          onCheckedChange = { newEnabled -> onChanged(newEnabled, minutesBefore, sound) },
+          modifier = Modifier.testTag("sheet_fajr_end_enable_switch"),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+
+      Text(
+        text = "Minutes Before Sunrise",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        minuteOptions.forEach { mins ->
+          FilterChip(
+            selected = minutesBefore == mins,
+            onClick = { onChanged(enabled, mins, sound) },
+            label = { Text("$mins min before") },
+            modifier = Modifier.testTag("fajr_end_offset_chip_$mins"),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(18.dp))
+
+      Text(
+        text = "Alert Sound",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          AdhanSound.entries.forEachIndexed { idx, option ->
+            val isSelected = sound == option
+            val isPlaying = previewingSound == option
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable { onChanged(enabled, minutesBefore, option) }
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("fajr_end_sound_option_${option.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              RadioButton(
+                selected = isSelected,
+                onClick = { onChanged(enabled, minutesBefore, option) },
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = option.displayName,
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = option.subtitle,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              if (option != AdhanSound.SILENT) {
+                IconButton(
+                  onClick = { onPreviewSound(option) },
+                  modifier = Modifier.testTag("fajr_end_preview_sound_${option.id}"),
+                ) {
+                  Icon(
+                    imageVector = if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    contentDescription = if (isPlaying) "Stop preview" else "Preview ${option.displayName}",
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+            if (idx < AdhanSound.entries.lastIndex) {
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TextButton(
+          onClick = onSendTestNotification,
+          modifier = Modifier.testTag("test_fajr_end_notification_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.NotificationsActive,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Test Alert")
+        }
+
+        Button(
+          onClick = {
+            onStopPreview()
+            onDismiss()
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.testTag("done_fajr_end_sheet_button"),
+        ) {
+          Text("Done")
+        }
+      }
+    }
+  }
+}
+

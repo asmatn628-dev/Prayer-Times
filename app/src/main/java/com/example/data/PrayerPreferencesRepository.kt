@@ -68,6 +68,10 @@ class PrayerPreferencesRepository(private val context: Context) {
     fun alertSound(prayer: PrayerType) = stringPreferencesKey("alert_sound_${prayer.name}")
     fun alertOffset(prayer: PrayerType) = intPreferencesKey("alert_offset_${prayer.name}")
 
+    val FAJR_END_REMINDER_ENABLED = booleanPreferencesKey("fajr_end_reminder_enabled")
+    val FAJR_END_REMINDER_MINUTES = intPreferencesKey("fajr_end_reminder_minutes")
+    val FAJR_END_REMINDER_SOUND = stringPreferencesKey("fajr_end_reminder_sound")
+
     // Tasbeeh daily dhikr keys
     val TASBEEH_PHRASE = stringPreferencesKey("tasbeeh_phrase")
     val TASBEEH_COUNT = intPreferencesKey("tasbeeh_count")
@@ -233,6 +237,9 @@ class PrayerPreferencesRepository(private val context: Context) {
       themeMode = themeMode,
       persistentPanelEnabled = prefs[Keys.PERSISTENT_PANEL] ?: false,
       showJamatTimings = prefs[Keys.SHOW_JAMAT] ?: true,
+      fajrEndReminderEnabled = prefs[Keys.FAJR_END_REMINDER_ENABLED] ?: true,
+      fajrEndReminderMinutesBefore = (prefs[Keys.FAJR_END_REMINDER_MINUTES] ?: 15).coerceIn(5, 60),
+      fajrEndReminderSound = prefs[Keys.FAJR_END_REMINDER_SOUND]?.let { AdhanSound.fromId(it) } ?: AdhanSound.SOFT_CHIME,
       hadithLanguage = HadithLanguage.fromCode(prefs[Keys.HADITH_SETTING_LANG]),
       jamatConfigs = jamatConfigs,
       jumuahJamatConfig = jumuahJamatConfig,
@@ -383,6 +390,14 @@ class PrayerPreferencesRepository(private val context: Context) {
       prefs[Keys.alertEnabled(prayer)] = config.enabled
       prefs[Keys.alertSound(prayer)] = config.sound.id
       prefs[Keys.alertOffset(prayer)] = config.offsetMinutes
+    }
+  }
+
+  suspend fun updateFajrEndReminder(enabled: Boolean, minutesBefore: Int, sound: AdhanSound) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.FAJR_END_REMINDER_ENABLED] = enabled
+      prefs[Keys.FAJR_END_REMINDER_MINUTES] = minutesBefore.coerceIn(5, 60)
+      prefs[Keys.FAJR_END_REMINDER_SOUND] = sound.id
     }
   }
 

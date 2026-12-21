@@ -345,6 +345,45 @@ object PrayerTimeCalculator {
     return cal.timeInMillis
   }
 
+  /**
+   * Returns the end time (in minutes from midnight) for obligatory prayers:
+   * Fajr ends at Sunrise, Dhuhr at Asr, Asr at Maghrib, Maghrib at Isha,
+   * and Isha at the following day's Fajr.
+   */
+  fun endMinutesFor(
+    schedule: DailyPrayerSchedule,
+    prayer: PrayerType,
+    nextDaySchedule: DailyPrayerSchedule? = null,
+  ): Double? =
+    when (prayer) {
+      PrayerType.FAJR -> schedule.sunriseMinutes
+      PrayerType.SUNRISE -> null
+      PrayerType.DHUHR -> schedule.asrMinutes
+      PrayerType.ASR -> schedule.maghribMinutes
+      PrayerType.MAGHRIB -> schedule.ishaMinutes
+      PrayerType.ISHA -> nextDaySchedule?.fajrMinutes ?: schedule.fajrMinutes
+    }
+
+  fun prayerEndEpochMillis(
+    schedule: DailyPrayerSchedule,
+    prayer: PrayerType,
+    tz: TimeZone,
+    nextDaySchedule: DailyPrayerSchedule? = null,
+  ): Long? =
+    when (prayer) {
+      PrayerType.FAJR -> prayerEpochMillis(schedule, PrayerType.SUNRISE, tz)
+      PrayerType.SUNRISE -> null
+      PrayerType.DHUHR -> prayerEpochMillis(schedule, PrayerType.ASR, tz)
+      PrayerType.ASR -> prayerEpochMillis(schedule, PrayerType.MAGHRIB, tz)
+      PrayerType.MAGHRIB -> prayerEpochMillis(schedule, PrayerType.ISHA, tz)
+      PrayerType.ISHA ->
+        if (nextDaySchedule != null) {
+          prayerEpochMillis(nextDaySchedule, PrayerType.FAJR, tz)
+        } else {
+          prayerEpochMillis(schedule, PrayerType.FAJR, tz) + 24 * 3_600_000L
+        }
+    }
+
   fun jamatMinutesFor(schedule: DailyPrayerSchedule, prayer: PrayerType, config: JamatConfig): Double {
     return if (config.useFixedTime) {
       (config.fixedHour * 60 + config.fixedMinute).toDouble()

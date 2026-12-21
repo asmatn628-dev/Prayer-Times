@@ -581,4 +581,79 @@ class PrayerCalculatorUnitTest {
     assertEquals(1448, parsed["2026-11-24"]?.year)
     assertEquals(15, parsed["2026-11-25"]?.day)
   }
+
+  @Test
+  fun `end times map to subsequent prayer boundaries and fajr end reminder defaults to 15 min`() {
+    val today =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 24,
+        latitude = 21.4225,
+        longitude = 39.8262,
+        timeZoneId = "Asia/Riyadh",
+        method = CalculationMethod.MAKKAH,
+        asrMethod = AsrJuristicMethod.STANDARD,
+        highLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
+      )
+    val tomorrow =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 11,
+        day = 25,
+        latitude = 21.4225,
+        longitude = 39.8262,
+        timeZoneId = "Asia/Riyadh",
+        method = CalculationMethod.MAKKAH,
+        asrMethod = AsrJuristicMethod.STANDARD,
+        highLatitudeMethod = HighLatitudeMethod.ANGLE_BASED,
+      )
+
+    assertEquals(
+      today.sunriseMinutes,
+      PrayerTimeCalculator.endMinutesFor(today, com.example.model.PrayerType.FAJR, tomorrow)!!,
+      0.001,
+    )
+    assertEquals(
+      null,
+      PrayerTimeCalculator.endMinutesFor(today, com.example.model.PrayerType.SUNRISE, tomorrow),
+    )
+    assertEquals(
+      today.asrMinutes,
+      PrayerTimeCalculator.endMinutesFor(today, com.example.model.PrayerType.DHUHR, tomorrow)!!,
+      0.001,
+    )
+    assertEquals(
+      today.maghribMinutes,
+      PrayerTimeCalculator.endMinutesFor(today, com.example.model.PrayerType.ASR, tomorrow)!!,
+      0.001,
+    )
+    assertEquals(
+      today.ishaMinutes,
+      PrayerTimeCalculator.endMinutesFor(today, com.example.model.PrayerType.MAGHRIB, tomorrow)!!,
+      0.001,
+    )
+    assertEquals(
+      tomorrow.fajrMinutes,
+      PrayerTimeCalculator.endMinutesFor(today, com.example.model.PrayerType.ISHA, tomorrow)!!,
+      0.001,
+    )
+
+    val tz = java.util.TimeZone.getTimeZone("Asia/Riyadh")
+    val fajrEndEpoch =
+      PrayerTimeCalculator.prayerEndEpochMillis(today, com.example.model.PrayerType.FAJR, tz, tomorrow)
+    val sunriseEpoch = PrayerTimeCalculator.prayerEpochMillis(today, com.example.model.PrayerType.SUNRISE, tz)
+    assertEquals(sunriseEpoch, fajrEndEpoch)
+
+    val ishaEndEpoch =
+      PrayerTimeCalculator.prayerEndEpochMillis(today, com.example.model.PrayerType.ISHA, tz, tomorrow)
+    val tomorrowFajrEpoch =
+      PrayerTimeCalculator.prayerEpochMillis(tomorrow, com.example.model.PrayerType.FAJR, tz)
+    assertEquals(tomorrowFajrEpoch, ishaEndEpoch)
+
+    val defaults = com.example.model.PrayerSettings()
+    assertEquals(true, defaults.fajrEndReminderEnabled)
+    assertEquals(15, defaults.fajrEndReminderMinutesBefore)
+  }
 }
+

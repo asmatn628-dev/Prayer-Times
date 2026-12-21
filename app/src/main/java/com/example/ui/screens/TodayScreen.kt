@@ -382,11 +382,26 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Column(modifier = Modifier.weight(1f)) {
+                  val currentEndText =
+                    if (schedule != null && uiState.currentPrayer != null) {
+                      PrayerTimeCalculator.endMinutesFor(
+                        schedule = schedule,
+                        prayer = uiState.currentPrayer,
+                        nextDaySchedule = uiState.tomorrowSchedule,
+                      )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat) }
+                    } else {
+                      null
+                    }
                   val currentBadgeText =
                     when (val cp = uiState.currentPrayer) {
-                      PrayerType.DHUHR -> if (uiState.isFriday) "Current: Jumu'ah" else "Current: Dhuhr"
+                      PrayerType.DHUHR -> {
+                        val name = if (uiState.isFriday) "Jumu'ah" else "Dhuhr"
+                        if (currentEndText != null) "Current: $name · Ends $currentEndText" else "Current: $name"
+                      }
                       null -> "Sunrise passed · Fajr ended"
-                      else -> "Current: ${cp.displayName}"
+                      else ->
+                        if (currentEndText != null) "Current: ${cp.displayName} · Ends $currentEndText"
+                        else "Current: ${cp.displayName}"
                     }
                   Surface(
                     shape = RoundedCornerShape(50),
@@ -699,6 +714,12 @@ fun TodayScreen(
               schedule.minutesFor(prayer),
               settings.use24HourFormat,
             )
+          val endTimeText =
+            PrayerTimeCalculator.endMinutesFor(
+              schedule = schedule,
+              prayer = prayer,
+              nextDaySchedule = uiState.tomorrowSchedule,
+            )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat) }
           val startEpoch = PrayerTimeCalculator.prayerEpochMillis(schedule, prayer, tz)
 
           val jamatConfig = settings.effectiveJamatFor(prayer, uiState.isFriday)
@@ -740,6 +761,13 @@ fun TodayScreen(
             arabicTitleOverride = if (isFridayJumuah) "الجمعة" else null,
             jamatLabelPrefix = if (isFridayJumuah) "Jumu'ah Jamat" else "Jamat",
             timeText = timeText,
+            endTimeText = endTimeText,
+            endAlertNote =
+              if (prayer == PrayerType.FAJR && settings.fajrEndReminderEnabled) {
+                "End alert: ${settings.fajrEndReminderMinutesBefore}m before"
+              } else {
+                null
+              },
             isCurrent = isCurrent,
             isInJamatWindow = isInJamatWindow,
             isPassed = isPassed,
@@ -1075,6 +1103,8 @@ private fun JumuahTimingBannerCard(
 private fun PrayerRowCard(
   prayer: PrayerType,
   timeText: String,
+  endTimeText: String? = null,
+  endAlertNote: String? = null,
   isCurrent: Boolean,
   isInJamatWindow: Boolean,
   isPassed: Boolean,
@@ -1225,6 +1255,16 @@ private fun PrayerRowCard(
                 overflow = TextOverflow.Ellipsis,
               )
             }
+            if (endAlertNote != null) {
+              Text(
+                text = endAlertNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("prayer_end_alert_note_${prayer.name.lowercase()}"),
+              )
+            }
           } else {
             Text(
               text = "Shuruq · Dawn ends",
@@ -1234,12 +1274,24 @@ private fun PrayerRowCard(
           }
         }
 
-        Text(
-          text = timeText,
-          style = TabularTimeStyle,
-          fontWeight = if (isCurrent || isInJamatWindow) FontWeight.Bold else FontWeight.Medium,
-          color = titleColor,
-        )
+        Column(horizontalAlignment = Alignment.End) {
+          Text(
+            text = timeText,
+            style = TabularTimeStyle,
+            fontWeight = if (isCurrent || isInJamatWindow) FontWeight.Bold else FontWeight.Medium,
+            color = titleColor,
+          )
+          if (endTimeText != null) {
+            Text(
+              text = "Ends $endTimeText",
+              style = TabularTimeStyle.copy(fontSize = 11.sp),
+              color = subColor,
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.testTag("prayer_end_time_${prayer.name.lowercase()}"),
+            )
+          }
+        }
 
         if (prayer.isObligatory) {
           Spacer(modifier = Modifier.width(4.dp))

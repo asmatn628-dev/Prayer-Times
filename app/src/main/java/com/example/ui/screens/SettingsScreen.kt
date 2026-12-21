@@ -91,6 +91,7 @@ fun SettingsScreen(
   onShowJamatChange: (Boolean) -> Unit,
   onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
+  onEditFajrEndReminder: () -> Unit = {},
   onEditJumuahJamat: () -> Unit = {},
   onRequestExactAlarmPermission: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -506,13 +507,25 @@ fun SettingsScreen(
                 onClick = { onEditPrayerAlert(prayer) },
                 testTag = "settings_adhan_${prayer.name.lowercase()}",
               )
-              if (idx < PrayerType.obligatoryPrayers.lastIndex) {
-                HorizontalDivider(
-                  modifier = Modifier.padding(horizontal = 16.dp),
-                  color = MaterialTheme.colorScheme.outlineVariant,
-                )
-              }
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+              )
             }
+
+            val fajrEndSubtitle =
+              if (settings.fajrEndReminderEnabled) {
+                "${settings.fajrEndReminderMinutesBefore}m before Sunrise · ${settings.fajrEndReminderSound.displayName}"
+              } else {
+                "Disabled"
+              }
+            SettingsNavRow(
+              icon = Icons.Outlined.AccessTime,
+              title = "Fajr End-Time Reminder",
+              subtitle = fajrEndSubtitle,
+              onClick = onEditFajrEndReminder,
+              testTag = "settings_fajr_end_reminder",
+            )
           }
         }
       }

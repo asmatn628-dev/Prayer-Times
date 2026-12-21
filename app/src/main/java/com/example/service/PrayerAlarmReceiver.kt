@@ -55,6 +55,24 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
               )
             }
           }
+        } else if (action == PrayerAlarmScheduler.ACTION_FAJR_END_REMINDER) {
+          if (settings.fajrEndReminderEnabled) {
+            val endFormatted = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_END_TIME_FORMATTED) ?: ""
+            val cityName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_CITY_NAME) ?: settings.location.cityName
+            val soundId = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_SOUND_ID)
+            val minutesBefore =
+              intent.getIntExtra(
+                PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES,
+                settings.fajrEndReminderMinutesBefore,
+              )
+            PrayerNotificationManager.showFajrEndReminder(
+              context = appContext,
+              endTimeFormatted = endFormatted,
+              cityName = cityName,
+              sound = if (soundId != null) AdhanSound.fromId(soundId) else settings.fajrEndReminderSound,
+              minutesBefore = minutesBefore,
+            )
+          }
         }
 
         // Refresh ongoing quick-view panel, home screen widgets, and schedule next alarms

@@ -859,6 +859,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch { repository.updatePrayerAlert(prayer, config) }
   }
 
+  fun updateFajrEndReminder(enabled: Boolean, minutesBefore: Int, sound: AdhanSound) {
+    viewModelScope.launch { repository.updateFajrEndReminder(enabled, minutesBefore, sound) }
+  }
+
   // Tasbeeh actions
   fun incrementTasbeeh() {
     viewModelScope.launch { repository.incrementTasbeeh() }
@@ -915,6 +919,24 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       cityName = settings.location.cityName,
       sound = config.sound,
       offsetMinutes = config.offsetMinutes,
+    )
+  }
+
+  fun sendTestFajrEndNotification() {
+    val settings = uiState.value.settings
+    val today = uiState.value.todaySchedule
+    val endTimeText =
+      if (today != null) {
+        PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+      } else {
+        "--:--"
+      }
+    PrayerNotificationManager.showFajrEndReminder(
+      context = appContext,
+      endTimeFormatted = endTimeText,
+      cityName = settings.location.cityName,
+      sound = settings.fajrEndReminderSound,
+      minutesBefore = settings.fajrEndReminderMinutesBefore,
     )
   }
 
