@@ -64,14 +64,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.RemoteVersionConfigHelper
 import com.example.domain.LocationMethodResolver
+import com.example.domain.PrayerTimeCalculator
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
-import com.example.ui.components.FajrEndReminderEditorSheet
 import com.example.ui.components.HijriAdjustmentDialog
+import com.example.ui.components.IshraqReminderEditorSheet
 import com.example.ui.components.JamatEditorSheet
 import com.example.ui.components.LocationPickerSheet
 import com.example.ui.components.MosqueJamatOverviewSheet
 import com.example.ui.components.PrayerAlertEditorSheet
+import com.example.ui.components.PrayerEndReminderEditorSheet
 import com.example.ui.components.SharePrayerCardSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.CalendarScreen
@@ -143,7 +145,8 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
   var editingPrayerJamat by rememberSaveable { mutableStateOf<PrayerType?>(null) }
   var editingJumuahJamat by rememberSaveable { mutableStateOf(false) }
   var editingPrayerAlert by rememberSaveable { mutableStateOf<PrayerType?>(null) }
-  var editingFajrEndReminder by rememberSaveable { mutableStateOf(false) }
+  var editingPrayerEndReminder by rememberSaveable { mutableStateOf<PrayerType?>(null) }
+  var editingIshraqReminder by rememberSaveable { mutableStateOf(false) }
   var pendingEnablePersistentPanel by remember { mutableStateOf(false) }
 
   val locationPermissionLauncher =
@@ -395,11 +398,33 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
                 onShowJamatChange = viewModel::setShowJamatTimings,
                 onEditPrayerJamat = { prayer -> editingPrayerJamat = prayer },
                 onEditPrayerAlert = ::handleOpenAlertEditor,
-                onEditFajrEndReminder = {
+                onTogglePrayerEndReminder = { prayer ->
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !uiState.settings.endReminderFor(prayer).enabled &&
+                    !viewModel.hasNotificationPermission()
+                  ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  viewModel.togglePrayerEndReminderEnabled(prayer)
+                },
+                onEditPrayerEndReminder = { prayer ->
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                   }
-                  editingFajrEndReminder = true
+                  editingPrayerEndReminder = prayer
+                },
+                onResetEndRemindersDefaults = viewModel::resetAllEndRemindersToDefaults,
+                onToggleIshraqReminder = { enabled ->
+                  if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  viewModel.updateIshraqReminder(enabled, uiState.settings.ishraqReminderSound)
+                },
+                onEditIshraqReminder = {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.hasNotificationPermission()) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  editingIshraqReminder = true
                 },
                 onEditJumuahJamat = { editingJumuahJamat = true },
                 onRequestExactAlarmPermission = ::handleRequestExactAlarmPermission,
@@ -509,25 +534,52 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
       )
     }
 
-    if (editingFajrEndReminder) {
-      val sunriseText =
+    val endPrayerToEdit = editingPrayerEndReminder
+    if (endPrayerToEdit != null) {
+      val endTimeText =
         uiState.todaySchedule?.let { sched ->
-          com.example.domain.PrayerTimeCalculator.formatMinutes(
-            sched.sunriseMinutes,
+          PrayerTimeCalculator.endMinutesFor(sched, endPrayerToEdit, uiState.tomorrowSchedule)?.let { mins ->
+            PrayerTimeCalculator.formatMinutes(mins, uiState.settings.use24HourFormat)
+          }
+        }
+      PrayerEndReminderEditorSheet(
+        prayerType = endPrayerToEdit,
+        config = uiState.settings.endReminderFor(endPrayerToEdit),
+        endTimeText = endTimeText,
+        previewingSound = uiState.previewingSound,
+        onConfigChanged = { updated -> viewModel.updatePrayerEndReminder(endPrayerToEdit, updated) },
+        onPreviewSound = viewModel::previewSound,
+        onStopPreview = viewModel::stopSoundPreview,
+        onSendTestNotification = { viewModel.sendTestPrayerEndNotification(endPrayerToEdit) },
+        onResetDefault = {
+          viewModel.updatePrayerEndReminder(
+            endPrayerToEdit,
+            PrayerSettings.defaultEndReminderFor(endPrayerToEdit),
+          )
+        },
+        onDismiss = { editingPrayerEndReminder = null },
+      )
+    }
+
+    if (editingIshraqReminder) {
+      val ishraqTimeText =
+        uiState.todaySchedule?.let { sched ->
+          PrayerTimeCalculator.formatMinutes(
+            sched.sunriseMinutes + 20.0,
             uiState.settings.use24HourFormat,
           )
         }
-      FajrEndReminderEditorSheet(
-        enabled = uiState.settings.fajrEndReminderEnabled,
-        minutesBefore = uiState.settings.fajrEndReminderMinutesBefore,
-        sound = uiState.settings.fajrEndReminderSound,
-        sunriseTimeText = sunriseText,
+      IshraqReminderEditorSheet(
+        enabled = uiState.settings.ishraqReminderEnabled,
+        sound = uiState.settings.ishraqReminderSound,
+        ishraqTimeText = ishraqTimeText,
+        cityName = uiState.settings.location.cityName,
         previewingSound = uiState.previewingSound,
-        onChanged = { en, mins, snd -> viewModel.updateFajrEndReminder(en, mins, snd) },
+        onChanged = { en, snd -> viewModel.updateIshraqReminder(en, snd) },
         onPreviewSound = viewModel::previewSound,
         onStopPreview = viewModel::stopSoundPreview,
-        onSendTestNotification = viewModel::sendTestFajrEndNotification,
-        onDismiss = { editingFajrEndReminder = false },
+        onSendTestNotification = viewModel::sendTestIshraqNotification,
+        onDismiss = { editingIshraqReminder = false },
       )
     }
 

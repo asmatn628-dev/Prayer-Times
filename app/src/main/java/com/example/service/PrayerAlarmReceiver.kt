@@ -80,23 +80,70 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             }
           }
         } else if (action == PrayerAlarmScheduler.ACTION_FAJR_END_REMINDER) {
-          if (settings.fajrEndReminderEnabled) {
+          val prayerName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_TYPE)
+          val prayerType =
+            prayerName?.let { n -> PrayerType.entries.firstOrNull { it.name == n } } ?: PrayerType.FAJR
+          val endConfig = settings.endReminderFor(prayerType)
+          if (endConfig.enabled) {
             val endFormatted = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_END_TIME_FORMATTED) ?: ""
+            val endEpoch =
+              intent.getLongExtra(PrayerAlarmScheduler.EXTRA_FAJR_END_EPOCH, -1L).takeIf { it > 0L }
             val cityName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_CITY_NAME) ?: settings.location.cityName
             val soundId = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_SOUND_ID)
             val minutesBefore =
               intent.getIntExtra(
                 PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES,
-                settings.fajrEndReminderMinutesBefore,
+                endConfig.minutesBefore,
               )
-            PrayerNotificationManager.showFajrEndReminder(
+            PrayerNotificationManager.showPrayerEndReminder(
               context = appContext,
+              prayerType = prayerType,
               endTimeFormatted = endFormatted,
               cityName = cityName,
-              sound = if (soundId != null) AdhanSound.fromId(soundId) else settings.fajrEndReminderSound,
+              sound = if (soundId != null) AdhanSound.fromId(soundId) else endConfig.sound,
               minutesBefore = minutesBefore,
+              endEpochMillis = endEpoch,
             )
           }
+        } else if (action == PrayerAlarmScheduler.ACTION_ISHRAQ_REMINDER) {
+          if (settings.ishraqReminderEnabled) {
+            val ishraqTimeFormatted = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_FORMATTED_TIME) ?: ""
+            val cityName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_CITY_NAME) ?: settings.location.cityName
+            val soundId = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_SOUND_ID)
+            PrayerNotificationManager.showIshraqReminder(
+              context = appContext,
+              ishraqTimeFormatted = ishraqTimeFormatted,
+              cityName = cityName,
+              sound = if (soundId != null) AdhanSound.fromId(soundId) else settings.ishraqReminderSound,
+            )
+          }
+        }
+
+        // Dismiss Fajr countdown alerts once the 20-minute post-Sunrise grace window ends
+        val tz = java.util.TimeZone.getTimeZone(settings.location.timeZoneId)
+        val nowMillis = System.currentTimeMillis()
+        val nowCal = java.util.Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+        val today =
+          com.example.domain.PrayerTimeCalculator.calculateDay(
+            year = nowCal.get(java.util.Calendar.YEAR),
+            month = nowCal.get(java.util.Calendar.MONTH) + 1,
+            day = nowCal.get(java.util.Calendar.DAY_OF_MONTH),
+            latitude = settings.location.latitude,
+            longitude = settings.location.longitude,
+            timeZoneId = settings.location.timeZoneId,
+            method = settings.calculationMethod,
+            asrMethod = settings.asrMethod,
+            highLatitudeMethod = settings.highLatitudeMethod,
+          )
+        val fajrEndWindow =
+          com.example.domain.PrayerTimeCalculator.calculateFajrEndWindowState(
+            nowMillis = nowMillis,
+            todaySchedule = today,
+            timeZoneId = settings.location.timeZoneId,
+            use24HourFormat = settings.use24HourFormat,
+          )
+        if (!fajrEndWindow.isVisible) {
+          PrayerNotificationManager.cancelExpiredFajrNotifications(appContext)
         }
 
         // Refresh ongoing quick-view panel, home screen widgets, and schedule next alarms

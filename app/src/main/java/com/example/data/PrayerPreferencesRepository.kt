@@ -19,6 +19,7 @@ import com.example.model.HadithLanguage
 import com.example.model.HighLatitudeMethod
 import com.example.model.JamatConfig
 import com.example.model.PrayerAlertConfig
+import com.example.model.PrayerEndReminderConfig
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
 import com.example.model.SavedLocation
@@ -71,6 +72,13 @@ class PrayerPreferencesRepository(private val context: Context) {
     val FAJR_END_REMINDER_ENABLED = booleanPreferencesKey("fajr_end_reminder_enabled")
     val FAJR_END_REMINDER_MINUTES = intPreferencesKey("fajr_end_reminder_minutes")
     val FAJR_END_REMINDER_SOUND = stringPreferencesKey("fajr_end_reminder_sound")
+
+    fun endReminderEnabled(prayer: PrayerType) = booleanPreferencesKey("end_reminder_enabled_${prayer.name}")
+    fun endReminderMinutes(prayer: PrayerType) = intPreferencesKey("end_reminder_minutes_${prayer.name}")
+    fun endReminderSound(prayer: PrayerType) = stringPreferencesKey("end_reminder_sound_${prayer.name}")
+
+    val ISHRAQ_REMINDER_ENABLED = booleanPreferencesKey("ishraq_reminder_enabled")
+    val ISHRAQ_REMINDER_SOUND = stringPreferencesKey("ishraq_reminder_sound")
 
     // Tasbeeh daily dhikr keys
     val TASBEEH_PHRASE = stringPreferencesKey("tasbeeh_phrase")
@@ -225,6 +233,34 @@ class PrayerPreferencesRepository(private val context: Context) {
         fixedMinute = prefs[Keys.JUMUAH_MINUTE] ?: defJumuah.fixedMinute,
       )
 
+    val endReminders =
+      PrayerType.obligatoryPrayers.associateWith { prayer ->
+        val def = PrayerSettings.defaultEndReminderFor(prayer)
+        if (prayer == PrayerType.FAJR) {
+          PrayerEndReminderConfig(
+            enabled =
+              prefs[Keys.endReminderEnabled(prayer)]
+                ?: prefs[Keys.FAJR_END_REMINDER_ENABLED]
+                ?: def.enabled,
+            minutesBefore =
+              (prefs[Keys.endReminderMinutes(prayer)]
+                ?: prefs[Keys.FAJR_END_REMINDER_MINUTES]
+                ?: def.minutesBefore).coerceIn(5, 60),
+            sound =
+              (prefs[Keys.endReminderSound(prayer)] ?: prefs[Keys.FAJR_END_REMINDER_SOUND])?.let {
+                AdhanSound.fromId(it)
+              } ?: def.sound,
+          )
+        } else {
+          PrayerEndReminderConfig(
+            enabled = prefs[Keys.endReminderEnabled(prayer)] ?: def.enabled,
+            minutesBefore = (prefs[Keys.endReminderMinutes(prayer)] ?: def.minutesBefore).coerceIn(5, 60),
+            sound = prefs[Keys.endReminderSound(prayer)]?.let { AdhanSound.fromId(it) } ?: def.sound,
+          )
+        }
+      }
+    val fajrEndCfg = endReminders[PrayerType.FAJR] ?: PrayerSettings.defaultEndReminderFor(PrayerType.FAJR)
+
     return PrayerSettings(
       location = location,
       autoSelectMethodByLocation = autoMethod,
@@ -237,9 +273,13 @@ class PrayerPreferencesRepository(private val context: Context) {
       themeMode = themeMode,
       persistentPanelEnabled = prefs[Keys.PERSISTENT_PANEL] ?: false,
       showJamatTimings = prefs[Keys.SHOW_JAMAT] ?: true,
-      fajrEndReminderEnabled = prefs[Keys.FAJR_END_REMINDER_ENABLED] ?: true,
-      fajrEndReminderMinutesBefore = (prefs[Keys.FAJR_END_REMINDER_MINUTES] ?: 15).coerceIn(5, 60),
-      fajrEndReminderSound = prefs[Keys.FAJR_END_REMINDER_SOUND]?.let { AdhanSound.fromId(it) } ?: AdhanSound.SOFT_CHIME,
+      fajrEndReminderEnabled = fajrEndCfg.enabled,
+      fajrEndReminderMinutesBefore = fajrEndCfg.minutesBefore,
+      fajrEndReminderSound = fajrEndCfg.sound,
+      endReminders = endReminders,
+      ishraqReminderEnabled = prefs[Keys.ISHRAQ_REMINDER_ENABLED] ?: true,
+      ishraqReminderSound =
+        prefs[Keys.ISHRAQ_REMINDER_SOUND]?.let { AdhanSound.fromId(it) } ?: AdhanSound.SOFT_CHIME,
       hadithLanguage = HadithLanguage.fromCode(prefs[Keys.HADITH_SETTING_LANG]),
       jamatConfigs = jamatConfigs,
       jumuahJamatConfig = jumuahJamatConfig,
@@ -394,10 +434,50 @@ class PrayerPreferencesRepository(private val context: Context) {
   }
 
   suspend fun updateFajrEndReminder(enabled: Boolean, minutesBefore: Int, sound: AdhanSound) {
+    updatePrayerEndReminder(
+      PrayerType.FAJR,
+      PrayerEndReminderConfig(
+        enabled = enabled,
+        minutesBefore = minutesBefore.coerceIn(5, 60),
+        sound = sound,
+      ),
+    )
+  }
+
+  suspend fun updatePrayerEndReminder(prayer: PrayerType, config: PrayerEndReminderConfig) {
+    val clampedMinutes = config.minutesBefore.coerceIn(5, 60)
     context.prayerDataStore.edit { prefs ->
-      prefs[Keys.FAJR_END_REMINDER_ENABLED] = enabled
-      prefs[Keys.FAJR_END_REMINDER_MINUTES] = minutesBefore.coerceIn(5, 60)
-      prefs[Keys.FAJR_END_REMINDER_SOUND] = sound.id
+      prefs[Keys.endReminderEnabled(prayer)] = config.enabled
+      prefs[Keys.endReminderMinutes(prayer)] = clampedMinutes
+      prefs[Keys.endReminderSound(prayer)] = config.sound.id
+      if (prayer == PrayerType.FAJR) {
+        prefs[Keys.FAJR_END_REMINDER_ENABLED] = config.enabled
+        prefs[Keys.FAJR_END_REMINDER_MINUTES] = clampedMinutes
+        prefs[Keys.FAJR_END_REMINDER_SOUND] = config.sound.id
+      }
+    }
+  }
+
+  suspend fun resetAllEndRemindersToDefaults() {
+    context.prayerDataStore.edit { prefs ->
+      for (prayer in PrayerType.obligatoryPrayers) {
+        val def = PrayerSettings.defaultEndReminderFor(prayer)
+        prefs[Keys.endReminderEnabled(prayer)] = def.enabled
+        prefs[Keys.endReminderMinutes(prayer)] = def.minutesBefore
+        prefs[Keys.endReminderSound(prayer)] = def.sound.id
+        if (prayer == PrayerType.FAJR) {
+          prefs[Keys.FAJR_END_REMINDER_ENABLED] = def.enabled
+          prefs[Keys.FAJR_END_REMINDER_MINUTES] = def.minutesBefore
+          prefs[Keys.FAJR_END_REMINDER_SOUND] = def.sound.id
+        }
+      }
+    }
+  }
+
+  suspend fun updateIshraqReminder(enabled: Boolean, sound: AdhanSound) {
+    context.prayerDataStore.edit { prefs ->
+      prefs[Keys.ISHRAQ_REMINDER_ENABLED] = enabled
+      prefs[Keys.ISHRAQ_REMINDER_SOUND] = sound.id
     }
   }
 

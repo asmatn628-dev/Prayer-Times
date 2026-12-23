@@ -8,13 +8,24 @@ enum class PrayerType(
   val arabicName: String,
   val isObligatory: Boolean,
   val notificationRequestCode: Int,
+  val endNotificationRequestCode: Int,
 ) {
-  FAJR("Fajr", "الفجر", true, 2001),
-  SUNRISE("Sunrise", "الشروق", false, 2000),
-  DHUHR("Dhuhr", "الظهر", true, 2002),
-  ASR("Asr", "العصر", true, 2003),
-  MAGHRIB("Maghrib", "المغرب", true, 2004),
-  ISHA("Isha", "العشاء", true, 2005);
+  FAJR("Fajr", "الفجر", true, 2001, 2101),
+  SUNRISE("Sunrise", "الشروق", false, 2000, 2100),
+  DHUHR("Dhuhr", "الظهر", true, 2002, 2102),
+  ASR("Asr", "العصر", true, 2003, 2103),
+  MAGHRIB("Maghrib", "المغرب", true, 2004, 2104),
+  ISHA("Isha", "العشاء", true, 2005, 2105);
+
+  fun endBoundaryLabel(): String =
+    when (this) {
+      FAJR -> "Sunrise"
+      SUNRISE -> "Sunrise"
+      DHUHR -> "Asr"
+      ASR -> "Maghrib"
+      MAGHRIB -> "Isha"
+      ISHA -> "Fajr"
+    }
 
   companion object {
     val obligatoryPrayers: List<PrayerType> = entries.filter { it.isObligatory }
@@ -110,6 +121,13 @@ data class PrayerAlertConfig(
   val offsetMinutes: Int = 0, // 0 = at prayer time, 5/10/15/30 = minutes before
 )
 
+data class PrayerEndReminderConfig(
+  val enabled: Boolean = false,
+  val minutesBefore: Int = 15, // minutes before prayer end time (5..60)
+  val sound: AdhanSound = AdhanSound.SOFT_CHIME,
+  val ishaHanafiEnd: Boolean = false, // true = Hanafi Isha end (Islamic Midnight), false = Standard (Fajr)
+)
+
 data class SavedLocation(
   val latitude: Double = 21.4225,
   val longitude: Double = 39.8262,
@@ -177,6 +195,9 @@ data class PrayerSettings(
   val fajrEndReminderEnabled: Boolean = true,
   val fajrEndReminderMinutesBefore: Int = 15,
   val fajrEndReminderSound: AdhanSound = AdhanSound.SOFT_CHIME,
+  val endReminders: Map<PrayerType, PrayerEndReminderConfig> = defaultEndReminders(),
+  val ishraqReminderEnabled: Boolean = true,
+  val ishraqReminderSound: AdhanSound = AdhanSound.SOFT_CHIME,
   val hadithLanguage: HadithLanguage = HadithLanguage.ENGLISH,
   val jamatConfigs: Map<PrayerType, JamatConfig> = defaultJamatConfigs(),
   val jumuahJamatConfig: JamatConfig = defaultJumuahJamat(),
@@ -184,6 +205,9 @@ data class PrayerSettings(
 ) {
   fun alertFor(prayerType: PrayerType): PrayerAlertConfig =
     alerts[prayerType] ?: defaultAlertFor(prayerType)
+
+  fun endReminderFor(prayerType: PrayerType): PrayerEndReminderConfig =
+    endReminders[prayerType] ?: defaultEndReminderFor(prayerType)
 
   fun jamatFor(prayerType: PrayerType): JamatConfig =
     jamatConfigs[prayerType] ?: defaultJamatFor(prayerType)
@@ -211,6 +235,19 @@ data class PrayerSettings(
 
     fun defaultAlerts(): Map<PrayerType, PrayerAlertConfig> =
       PrayerType.obligatoryPrayers.associateWith { defaultAlertFor(it) }
+
+    fun defaultEndReminderFor(prayerType: PrayerType): PrayerEndReminderConfig =
+      when (prayerType) {
+        PrayerType.FAJR ->
+          PrayerEndReminderConfig(enabled = true, minutesBefore = 15, sound = AdhanSound.SOFT_CHIME)
+        PrayerType.MAGHRIB ->
+          PrayerEndReminderConfig(enabled = true, minutesBefore = 30, sound = AdhanSound.SOFT_CHIME)
+        else ->
+          PrayerEndReminderConfig(enabled = false, minutesBefore = 15, sound = AdhanSound.SOFT_CHIME)
+      }
+
+    fun defaultEndReminders(): Map<PrayerType, PrayerEndReminderConfig> =
+      PrayerType.obligatoryPrayers.associateWith { defaultEndReminderFor(it) }
 
     fun defaultJamatFor(prayerType: PrayerType): JamatConfig =
       when (prayerType) {

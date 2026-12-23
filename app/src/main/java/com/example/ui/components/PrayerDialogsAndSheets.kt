@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -1106,20 +1107,21 @@ fun HijriAdjustmentDialog(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FajrEndReminderEditorSheet(
-  enabled: Boolean,
-  minutesBefore: Int,
-  sound: AdhanSound,
-  sunriseTimeText: String?,
+fun PrayerEndReminderEditorSheet(
+  prayerType: PrayerType,
+  config: com.example.model.PrayerEndReminderConfig,
+  endTimeText: String?,
   previewingSound: AdhanSound?,
-  onChanged: (enabled: Boolean, minutesBefore: Int, sound: AdhanSound) -> Unit,
+  onConfigChanged: (com.example.model.PrayerEndReminderConfig) -> Unit,
   onPreviewSound: (AdhanSound) -> Unit,
   onStopPreview: () -> Unit,
   onSendTestNotification: () -> Unit,
+  onResetDefault: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val minuteOptions = listOf(5, 10, 15, 20, 30)
+  val minuteOptions = listOf(5, 10, 15, 20, 30, 45, 60)
+  val boundaryLabel = prayerType.endBoundaryLabel()
 
   ModalBottomSheet(
     onDismissRequest = {
@@ -1141,35 +1143,80 @@ fun FajrEndReminderEditorSheet(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Fajr End Reminder",
+            text = "${prayerType.displayName} End Reminder",
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
           )
           Text(
             text =
-              if (sunriseTimeText != null) {
-                "Alert before Sunrise ($sunriseTimeText) so Fajr is not missed"
+              if (endTimeText != null) {
+                "Alert before $boundaryLabel ($endTimeText) so ${prayerType.displayName} is not missed"
               } else {
-                "Alert before Sunrise so Fajr is not missed"
+                "Alert before $boundaryLabel so ${prayerType.displayName} is not missed"
               },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
         Switch(
-          checked = enabled,
-          onCheckedChange = { newEnabled -> onChanged(newEnabled, minutesBefore, sound) },
-          modifier = Modifier.testTag("sheet_fajr_end_enable_switch"),
+          checked = config.enabled,
+          onCheckedChange = { newEnabled -> onConfigChanged(config.copy(enabled = newEnabled)) },
+          modifier = Modifier.testTag("sheet_prayer_end_enable_switch"),
         )
+      }
+
+      if (prayerType == PrayerType.ISHA) {
+        Spacer(modifier = Modifier.height(14.dp))
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Hanafi Isha End (Islamic Midnight)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "End time calculated at midpoint between Maghrib and Fajr (preferred Hanafi limit)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = config.ishaHanafiEnd,
+              onCheckedChange = { checked -> onConfigChanged(config.copy(ishaHanafiEnd = checked)) },
+              modifier = Modifier.testTag("sheet_isha_hanafi_end_switch"),
+            )
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      Text(
-        text = "Minutes Before Sunrise",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Minutes Before $boundaryLabel",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = "${config.minutesBefore} min before",
+          style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
       Spacer(modifier = Modifier.height(8.dp))
       FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1177,15 +1224,218 @@ fun FajrEndReminderEditorSheet(
       ) {
         minuteOptions.forEach { mins ->
           FilterChip(
-            selected = minutesBefore == mins,
-            onClick = { onChanged(enabled, mins, sound) },
-            label = { Text("$mins min before") },
-            modifier = Modifier.testTag("fajr_end_offset_chip_$mins"),
+            selected = config.minutesBefore == mins,
+            onClick = { onConfigChanged(config.copy(minutesBefore = mins)) },
+            label = { Text("${mins}m") },
+            modifier = Modifier.testTag("prayer_end_offset_chip_$mins"),
           )
         }
       }
 
-      Spacer(modifier = Modifier.height(18.dp))
+      Spacer(modifier = Modifier.height(6.dp))
+
+      androidx.compose.material3.Slider(
+        value = config.minutesBefore.toFloat().coerceIn(5f, 60f),
+        onValueChange = { value ->
+          onConfigChanged(config.copy(minutesBefore = value.toInt().coerceIn(5, 60)))
+        },
+        valueRange = 5f..60f,
+        steps = 10,
+        modifier = Modifier.fillMaxWidth().testTag("prayer_end_offset_slider"),
+      )
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      Text(
+        text = "Alert Sound",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          AdhanSound.entries.forEachIndexed { idx, option ->
+            val isSelected = config.sound == option
+            val isPlaying = previewingSound == option
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable { onConfigChanged(config.copy(sound = option)) }
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("prayer_end_sound_option_${option.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              RadioButton(
+                selected = isSelected,
+                onClick = { onConfigChanged(config.copy(sound = option)) },
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = option.displayName,
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = option.subtitle,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              if (option != AdhanSound.SILENT) {
+                IconButton(
+                  onClick = { onPreviewSound(option) },
+                  modifier = Modifier.testTag("prayer_end_preview_sound_${option.id}"),
+                ) {
+                  Icon(
+                    imageVector = if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    contentDescription = if (isPlaying) "Stop preview" else "Preview ${option.displayName}",
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+            if (idx < AdhanSound.entries.lastIndex) {
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+          TextButton(
+            onClick = onSendTestNotification,
+            modifier = Modifier.testTag("test_prayer_end_notification_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.NotificationsActive,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Test Alert")
+          }
+          if (onResetDefault != null) {
+            TextButton(onClick = onResetDefault) {
+              Text("Reset")
+            }
+          }
+        }
+
+        Button(
+          onClick = {
+            onStopPreview()
+            onDismiss()
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.testTag("done_prayer_end_sheet_button"),
+        ) {
+          Text("Done")
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IshraqReminderEditorSheet(
+  enabled: Boolean,
+  sound: AdhanSound,
+  ishraqTimeText: String?,
+  cityName: String,
+  previewingSound: AdhanSound?,
+  onChanged: (enabled: Boolean, sound: AdhanSound) -> Unit,
+  onPreviewSound: (AdhanSound) -> Unit,
+  onStopPreview: () -> Unit,
+  onSendTestNotification: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  ModalBottomSheet(
+    onDismissRequest = {
+      onStopPreview()
+      onDismiss()
+    },
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 28.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Ishraq Time Reminder",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text =
+              if (ishraqTimeText != null) {
+                "Dismissible notification at $ishraqTimeText (20 min after Sunrise)"
+              } else {
+                "Dismissible notification 20 min after Sunrise when prohibited time ends"
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(
+          checked = enabled,
+          onCheckedChange = { newEnabled -> onChanged(newEnabled, sound) },
+          modifier = Modifier.testTag("sheet_ishraq_enable_switch"),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = "Ishraq Time Started · ${ishraqTimeText ?: "Sunrise + 20m"}",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+          Text(
+            text = "20 min after Sunrise in $cityName · Prohibited time ended, Ishraq & Qada prayers can now begin",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
 
       Text(
         text = "Alert Sound",
@@ -1206,14 +1456,14 @@ fun FajrEndReminderEditorSheet(
             Row(
               modifier =
                 Modifier.fillMaxWidth()
-                  .clickable { onChanged(enabled, minutesBefore, option) }
+                  .clickable { onChanged(enabled, option) }
                   .padding(horizontal = 12.dp, vertical = 10.dp)
-                  .testTag("fajr_end_sound_option_${option.id}"),
+                  .testTag("ishraq_sound_option_${option.id}"),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               RadioButton(
                 selected = isSelected,
-                onClick = { onChanged(enabled, minutesBefore, option) },
+                onClick = { onChanged(enabled, option) },
               )
               Spacer(modifier = Modifier.width(6.dp))
               Column(modifier = Modifier.weight(1f)) {
@@ -1231,7 +1481,7 @@ fun FajrEndReminderEditorSheet(
               if (option != AdhanSound.SILENT) {
                 IconButton(
                   onClick = { onPreviewSound(option) },
-                  modifier = Modifier.testTag("fajr_end_preview_sound_${option.id}"),
+                  modifier = Modifier.testTag("ishraq_preview_sound_${option.id}"),
                 ) {
                   Icon(
                     imageVector = if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
@@ -1260,7 +1510,7 @@ fun FajrEndReminderEditorSheet(
       ) {
         TextButton(
           onClick = onSendTestNotification,
-          modifier = Modifier.testTag("test_fajr_end_notification_button"),
+          modifier = Modifier.testTag("test_ishraq_notification_button"),
         ) {
           Icon(
             imageVector = Icons.Filled.NotificationsActive,
@@ -1277,7 +1527,7 @@ fun FajrEndReminderEditorSheet(
             onDismiss()
           },
           shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.testTag("done_fajr_end_sheet_button"),
+          modifier = Modifier.testTag("done_ishraq_sheet_button"),
         ) {
           Text("Done")
         }

@@ -335,12 +335,23 @@ fun TodayScreen(
                 }
               }
 
-              // Fajr Remaining Time Banner (shown ONLY during Fajr before Sunrise)
-              if (uiState.currentPrayer == PrayerType.FAJR && schedule != null) {
-                val sunriseEpoch = PrayerTimeCalculator.prayerEpochMillis(schedule, PrayerType.SUNRISE, tz)
-                val fajrRemainingMillis = (sunriseEpoch - uiState.nowEpochMillis).coerceAtLeast(0L)
-                val sunriseFormatted =
-                  PrayerTimeCalculator.formatMinutes(schedule.sunriseMinutes, settings.use24HourFormat)
+              // Fajr Remaining Time Banner (shown during Fajr and up to -20:00 after Sunrise, then hidden)
+              val heroFajrEndWindow =
+                schedule?.let {
+                  PrayerTimeCalculator.calculateFajrEndWindowState(
+                    nowMillis = uiState.nowEpochMillis,
+                    todaySchedule = it,
+                    timeZoneId = settings.location.timeZoneId,
+                    use24HourFormat = settings.use24HourFormat,
+                  )
+                }
+              if (heroFajrEndWindow?.isVisible == true) {
+                val fajrBannerText =
+                  if (heroFajrEndWindow.isAfterSunrise) {
+                    "Fajr ended · ${PrayerTimeCalculator.formatSignedCountdown(heroFajrEndWindow.signedRemainingMillis)}"
+                  } else {
+                    "Fajr ends in ${PrayerTimeCalculator.formatCountdown(heroFajrEndWindow.signedRemainingMillis)}"
+                  }
                 Surface(
                   shape = RoundedCornerShape(14.dp),
                   color = Color.White.copy(alpha = 0.16f),
@@ -361,7 +372,7 @@ fun TodayScreen(
                       )
                       Spacer(modifier = Modifier.width(8.dp))
                       Text(
-                        text = "Fajr ends in ${PrayerTimeCalculator.formatCountdown(fajrRemainingMillis)}",
+                        text = fajrBannerText,
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         maxLines = 1,
@@ -370,7 +381,7 @@ fun TodayScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = sunriseFormatted,
+                      text = heroFajrEndWindow.formattedEndTime,
                       style = TabularTimeStyle.copy(fontWeight = FontWeight.Bold),
                       color = sanctuaryColors.goldAccent,
                     )
@@ -798,9 +809,24 @@ fun TodayScreen(
               ""
             }
 
+          val fajrEndWindow =
+            if (prayer == PrayerType.FAJR) {
+              PrayerTimeCalculator.calculateFajrEndWindowState(
+                nowMillis = uiState.nowEpochMillis,
+                todaySchedule = schedule,
+                timeZoneId = settings.location.timeZoneId,
+                use24HourFormat = settings.use24HourFormat,
+              )
+            } else {
+              null
+            }
           val fajrRemainingText =
-            if (prayer == PrayerType.FAJR && isCurrent && uiState.nowEpochMillis < sunriseEpoch) {
-              PrayerTimeCalculator.formatCountdown(sunriseEpoch - uiState.nowEpochMillis)
+            if (fajrEndWindow?.isVisible == true) {
+              if (fajrEndWindow.isAfterSunrise) {
+                PrayerTimeCalculator.formatSignedCountdown(fajrEndWindow.signedRemainingMillis)
+              } else {
+                "in ${PrayerTimeCalculator.formatCountdown(fajrEndWindow.signedRemainingMillis)}"
+              }
             } else {
               null
             }
@@ -814,10 +840,8 @@ fun TodayScreen(
             endTimeText = endTimeText,
             endRemainingText = fajrRemainingText,
             endAlertNote =
-              if (prayer == PrayerType.FAJR && settings.fajrEndReminderEnabled) {
-                "End alert: ${settings.fajrEndReminderMinutesBefore}m before"
-              } else {
-                null
+              settings.endReminderFor(prayer).takeIf { prayer.isObligatory && it.enabled }?.let { cfg ->
+                "End alert: ${cfg.minutesBefore}m before"
               },
             isCurrent = isCurrent,
             isInJamatWindow = isInJamatWindow,
@@ -1345,7 +1369,7 @@ private fun PrayerRowCard(
           }
           if (endRemainingText != null) {
             Text(
-              text = "Left $endRemainingText",
+              text = endRemainingText,
               style = TabularTimeStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
               color = MaterialTheme.colorScheme.primary,
               maxLines = 1,

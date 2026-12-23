@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,7 +94,11 @@ fun SettingsScreen(
   onShowJamatChange: (Boolean) -> Unit,
   onEditPrayerJamat: (PrayerType) -> Unit,
   onEditPrayerAlert: (PrayerType) -> Unit,
-  onEditFajrEndReminder: () -> Unit = {},
+  onTogglePrayerEndReminder: (PrayerType) -> Unit = {},
+  onEditPrayerEndReminder: (PrayerType) -> Unit = {},
+  onResetEndRemindersDefaults: () -> Unit = {},
+  onToggleIshraqReminder: (Boolean) -> Unit = {},
+  onEditIshraqReminder: () -> Unit = {},
   onEditJumuahJamat: () -> Unit = {},
   onRequestExactAlarmPermission: () -> Unit = {},
   onCheckForUpdates: () -> Unit = {},
@@ -510,25 +515,235 @@ fun SettingsScreen(
                 onClick = { onEditPrayerAlert(prayer) },
                 testTag = "settings_adhan_${prayer.name.lowercase()}",
               )
-              HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
+              if (idx < PrayerType.obligatoryPrayers.lastIndex) {
+                HorizontalDivider(
+                  modifier = Modifier.padding(horizontal = 16.dp),
+                  color = MaterialTheme.colorScheme.outlineVariant,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Prayer End Reminders Table & Ishraq Notification
+      item {
+        SectionLabel("Prayer End & Ishraq Reminders")
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth().testTag("settings_end_reminders_card"),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            // Table Header
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                  .padding(horizontal = 16.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Prayer",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+              )
+              Text(
+                text = "Before End",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(88.dp),
+              )
+              Text(
+                text = "Alert",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(56.dp),
               )
             }
 
-            val fajrEndSubtitle =
-              if (settings.fajrEndReminderEnabled) {
-                "${settings.fajrEndReminderMinutesBefore}m before Sunrise · ${settings.fajrEndReminderSound.displayName}"
-              } else {
-                "Disabled"
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
+              val endCfg = settings.endReminderFor(prayer)
+              val endTimeStr =
+                uiState.todaySchedule?.let { sched ->
+                  PrayerTimeCalculator.endMinutesFor(sched, prayer, uiState.tomorrowSchedule)?.let { mins ->
+                    PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat)
+                  }
+                }
+              val boundarySubtitle =
+                buildString {
+                  append("Ends at ${prayer.endBoundaryLabel()}")
+                  if (endTimeStr != null) {
+                    append(" · $endTimeStr")
+                  }
+                  append(" · ${endCfg.sound.displayName}")
+                }
+
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clickable { onEditPrayerEndReminder(prayer) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("end_reminder_row_${prayer.name.lowercase()}"),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                  Text(
+                    text = prayer.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = boundarySubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+
+                Box(
+                  modifier = Modifier.width(88.dp),
+                  contentAlignment = Alignment.CenterStart,
+                ) {
+                  Surface(
+                    onClick = { onEditPrayerEndReminder(prayer) },
+                    shape = RoundedCornerShape(12.dp),
+                    color =
+                      if (endCfg.enabled) {
+                        MaterialTheme.colorScheme.primaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                      },
+                    modifier =
+                      Modifier.heightIn(min = 48.dp)
+                        .testTag("end_reminder_time_${prayer.name.lowercase()}"),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Text(
+                        text = "${endCfg.minutesBefore}m",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color =
+                          if (endCfg.enabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                          } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                          },
+                      )
+                      Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = "Adjust ${prayer.displayName} end reminder minutes",
+                        tint =
+                          if (endCfg.enabled) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                          } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                          },
+                        modifier = Modifier.size(14.dp),
+                      )
+                    }
+                  }
+                }
+
+                Box(
+                  modifier = Modifier.width(56.dp),
+                  contentAlignment = Alignment.CenterEnd,
+                ) {
+                  Switch(
+                    checked = endCfg.enabled,
+                    onCheckedChange = { onTogglePrayerEndReminder(prayer) },
+                    modifier = Modifier.testTag("end_reminder_switch_${prayer.name.lowercase()}"),
+                  )
+                }
               }
-            SettingsNavRow(
-              icon = Icons.Outlined.AccessTime,
-              title = "Fajr End-Time Reminder",
-              subtitle = fajrEndSubtitle,
-              onClick = onEditFajrEndReminder,
-              testTag = "settings_fajr_end_reminder",
+
+              if (idx < PrayerType.obligatoryPrayers.lastIndex) {
+                HorizontalDivider(
+                  modifier = Modifier.padding(horizontal = 16.dp),
+                  color = MaterialTheme.colorScheme.outlineVariant,
+                )
+              }
+            }
+
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
             )
+
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+              contentAlignment = Alignment.CenterStart,
+            ) {
+              TextButton(
+                onClick = onResetEndRemindersDefaults,
+                modifier = Modifier.testTag("reset_end_reminders_button"),
+              ) {
+                Text("Reset Defaults (Fajr 15m · Maghrib 30m · Others Off)")
+              }
+            }
+
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 16.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+
+            val ishraqTimeStr =
+              uiState.todaySchedule?.let { sched ->
+                PrayerTimeCalculator.formatMinutes(
+                  sched.sunriseMinutes + 20.0,
+                  settings.use24HourFormat,
+                )
+              }
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable(onClick = onEditIshraqReminder)
+                  .padding(horizontal = 16.dp, vertical = 14.dp)
+                  .testTag("settings_ishraq_reminder_row"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.AccessTime,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                  text = "Ishraq Time (20m after Sunrise)",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text =
+                    if (ishraqTimeStr != null) {
+                      "Dismissible alert at $ishraqTimeStr · ${settings.ishraqReminderSound.displayName}"
+                    } else {
+                      "Dismissible alert · ${settings.ishraqReminderSound.displayName}"
+                    },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.ishraqReminderEnabled,
+                onCheckedChange = onToggleIshraqReminder,
+                modifier = Modifier.testTag("settings_ishraq_reminder_switch"),
+              )
+            }
           }
         }
       }

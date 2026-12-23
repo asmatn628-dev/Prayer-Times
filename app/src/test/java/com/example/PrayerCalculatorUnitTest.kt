@@ -764,6 +764,103 @@ class PrayerCalculatorUnitTest {
       com.example.data.RemoteVersionConfigHelper.shouldApplyPakistanAnchor(makkah, autoHijriByLocation = true),
     )
   }
+
+  @Test
+  fun `fajr end window stays visible in negative countdown up to -20_00 and hides after`() {
+    val today =
+      PrayerTimeCalculator.calculateDay(
+        year = 2026,
+        month = 12,
+        day = 22,
+        latitude = 21.3891,
+        longitude = 39.8579,
+        timeZoneId = "Asia/Riyadh",
+        method = com.example.model.CalculationMethod.MAKKAH,
+        asrMethod = com.example.model.AsrJuristicMethod.STANDARD,
+        highLatitudeMethod = com.example.model.HighLatitudeMethod.ANGLE_BASED,
+      )
+    val tz = java.util.TimeZone.getTimeZone("Asia/Riyadh")
+    val fajrMillis = PrayerTimeCalculator.prayerEpochMillis(today, com.example.model.PrayerType.FAJR, tz)
+    val sunriseMillis = PrayerTimeCalculator.prayerEpochMillis(today, com.example.model.PrayerType.SUNRISE, tz)
+
+    val beforeFajr =
+      PrayerTimeCalculator.calculateFajrEndWindowState(
+        nowMillis = fajrMillis - 60_000L,
+        todaySchedule = today,
+        timeZoneId = "Asia/Riyadh",
+        use24HourFormat = false,
+      )
+    assertEquals(false, beforeFajr.isVisible)
+
+    val duringFajr =
+      PrayerTimeCalculator.calculateFajrEndWindowState(
+        nowMillis = sunriseMillis - 5 * 60_000L,
+        todaySchedule = today,
+        timeZoneId = "Asia/Riyadh",
+        use24HourFormat = false,
+      )
+    assertEquals(true, duringFajr.isVisible)
+    assertEquals(false, duringFajr.isAfterSunrise)
+    assertEquals("00:05:00", PrayerTimeCalculator.formatSignedCountdown(duringFajr.signedRemainingMillis))
+
+    val tenMinAfterSunrise =
+      PrayerTimeCalculator.calculateFajrEndWindowState(
+        nowMillis = sunriseMillis + 10 * 60_000L,
+        todaySchedule = today,
+        timeZoneId = "Asia/Riyadh",
+        use24HourFormat = false,
+      )
+    assertEquals(true, tenMinAfterSunrise.isVisible)
+    assertEquals(true, tenMinAfterSunrise.isAfterSunrise)
+    assertEquals("-10:00", PrayerTimeCalculator.formatSignedCountdown(tenMinAfterSunrise.signedRemainingMillis))
+
+    val rightBeforeCutoff =
+      PrayerTimeCalculator.calculateFajrEndWindowState(
+        nowMillis = sunriseMillis + 19 * 60_000L + 59_000L,
+        todaySchedule = today,
+        timeZoneId = "Asia/Riyadh",
+        use24HourFormat = false,
+      )
+    assertEquals(true, rightBeforeCutoff.isVisible)
+    assertEquals("-19:59", PrayerTimeCalculator.formatSignedCountdown(rightBeforeCutoff.signedRemainingMillis))
+
+    val atCutoff =
+      PrayerTimeCalculator.calculateFajrEndWindowState(
+        nowMillis = sunriseMillis + 20 * 60_000L,
+        todaySchedule = today,
+        timeZoneId = "Asia/Riyadh",
+        use24HourFormat = false,
+      )
+    assertEquals(false, atCutoff.isVisible)
+  }
+
+  @Test
+  fun `prayer end reminder defaults enable fajr 15m and maghrib 30m while others start off`() {
+    val settings = com.example.model.PrayerSettings()
+
+    val fajr = settings.endReminderFor(com.example.model.PrayerType.FAJR)
+    assertEquals(true, fajr.enabled)
+    assertEquals(15, fajr.minutesBefore)
+
+    val maghrib = settings.endReminderFor(com.example.model.PrayerType.MAGHRIB)
+    assertEquals(true, maghrib.enabled)
+    assertEquals(30, maghrib.minutesBefore)
+
+    listOf(
+      com.example.model.PrayerType.DHUHR,
+      com.example.model.PrayerType.ASR,
+      com.example.model.PrayerType.ISHA,
+    ).forEach { prayer ->
+      val cfg = settings.endReminderFor(prayer)
+      assertEquals(false, cfg.enabled)
+      assertEquals(15, cfg.minutesBefore)
+    }
+
+    assertEquals(true, settings.ishraqReminderEnabled)
+
+    val requestCodes = com.example.model.PrayerType.entries.map { it.endNotificationRequestCode }.toSet()
+    assertEquals(com.example.model.PrayerType.entries.size, requestCodes.size)
+  }
 }
 
 

@@ -29,6 +29,7 @@ import com.example.model.HighLatitudeMethod
 import com.example.model.JamatConfig
 import com.example.model.OfflineCity
 import com.example.model.PrayerAlertConfig
+import com.example.model.PrayerEndReminderConfig
 import com.example.model.PrayerSettings
 import com.example.model.PrayerType
 import com.example.model.SavedLocation
@@ -520,11 +521,30 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       uiState
         .combine(MutableStateFlow(Unit)) { state, _ -> state }
         .distinctUntilChanged { old, new ->
+          val oldFajrVisible =
+            old.todaySchedule?.let {
+              PrayerTimeCalculator.calculateFajrEndWindowState(
+                nowMillis = old.nowEpochMillis,
+                todaySchedule = it,
+                timeZoneId = old.settings.location.timeZoneId,
+                use24HourFormat = old.settings.use24HourFormat,
+              ).isVisible
+            } ?: false
+          val newFajrVisible =
+            new.todaySchedule?.let {
+              PrayerTimeCalculator.calculateFajrEndWindowState(
+                nowMillis = new.nowEpochMillis,
+                todaySchedule = it,
+                timeZoneId = new.settings.location.timeZoneId,
+                use24HourFormat = new.settings.use24HourFormat,
+              ).isVisible
+            } ?: false
           (old.todaySchedule == null && new.todaySchedule == null) ||
             (old.todaySchedule != null &&
               new.todaySchedule != null &&
               old.settings == new.settings &&
               old.currentPrayer == new.currentPrayer &&
+              oldFajrVisible == newFajrVisible &&
               old.nextPrayer?.prayerType == new.nextPrayer?.prayerType &&
               old.activeOrNextJamat?.prayerType == new.activeOrNextJamat?.prayerType &&
               old.activeOrNextJamat?.isInActiveJamatWindow == new.activeOrNextJamat?.isInActiveJamatWindow &&
@@ -1005,6 +1025,25 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch { repository.updateFajrEndReminder(enabled, minutesBefore, sound) }
   }
 
+  fun updatePrayerEndReminder(prayer: PrayerType, config: PrayerEndReminderConfig) {
+    viewModelScope.launch { repository.updatePrayerEndReminder(prayer, config) }
+  }
+
+  fun togglePrayerEndReminderEnabled(prayer: PrayerType) {
+    viewModelScope.launch {
+      val current = uiState.value.settings.endReminderFor(prayer)
+      repository.updatePrayerEndReminder(prayer, current.copy(enabled = !current.enabled))
+    }
+  }
+
+  fun resetAllEndRemindersToDefaults() {
+    viewModelScope.launch { repository.resetAllEndRemindersToDefaults() }
+  }
+
+  fun updateIshraqReminder(enabled: Boolean, sound: AdhanSound) {
+    viewModelScope.launch { repository.updateIshraqReminder(enabled, sound) }
+  }
+
   // Tasbeeh actions
   fun incrementTasbeeh() {
     viewModelScope.launch { repository.incrementTasbeeh() }
@@ -1074,20 +1113,49 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun sendTestFajrEndNotification() {
+    sendTestPrayerEndNotification(PrayerType.FAJR)
+  }
+
+  fun sendTestPrayerEndNotification(prayer: PrayerType) {
     val settings = uiState.value.settings
     val today = uiState.value.todaySchedule
+    val tomorrow = uiState.value.tomorrowSchedule
+    val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
+    val endConfig = settings.endReminderFor(prayer)
     val endTimeText =
       if (today != null) {
-        PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+        val mins = PrayerTimeCalculator.endMinutesFor(today, prayer, tomorrow) ?: today.minutesFor(prayer)
+        PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat)
       } else {
         "--:--"
       }
-    PrayerNotificationManager.showFajrEndReminder(
+    val endEpoch =
+      today?.let { PrayerTimeCalculator.prayerEndEpochMillis(it, prayer, tz, tomorrow) }
+    PrayerNotificationManager.showPrayerEndReminder(
       context = appContext,
+      prayerType = prayer,
       endTimeFormatted = endTimeText,
       cityName = settings.location.cityName,
-      sound = settings.fajrEndReminderSound,
-      minutesBefore = settings.fajrEndReminderMinutesBefore,
+      sound = endConfig.sound,
+      minutesBefore = endConfig.minutesBefore,
+      endEpochMillis = endEpoch,
+    )
+  }
+
+  fun sendTestIshraqNotification() {
+    val settings = uiState.value.settings
+    val today = uiState.value.todaySchedule
+    val ishraqTimeText =
+      if (today != null) {
+        PrayerTimeCalculator.formatMinutes(today.sunriseMinutes + 20.0, settings.use24HourFormat)
+      } else {
+        "--:--"
+      }
+    PrayerNotificationManager.showIshraqReminder(
+      context = appContext,
+      ishraqTimeFormatted = ishraqTimeText,
+      cityName = settings.location.cityName,
+      sound = settings.ishraqReminderSound,
     )
   }
 

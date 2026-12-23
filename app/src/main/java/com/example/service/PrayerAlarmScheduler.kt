@@ -15,6 +15,7 @@ import java.util.TimeZone
 object PrayerAlarmScheduler {
   const val ACTION_PRAYER_ALARM = "com.timing.prayer.ACTION_PRAYER_ALARM"
   const val ACTION_FAJR_END_REMINDER = "com.timing.prayer.ACTION_FAJR_END_REMINDER"
+  const val ACTION_ISHRAQ_REMINDER = "com.timing.prayer.ACTION_ISHRAQ_REMINDER"
   const val ACTION_MIDNIGHT_REFRESH = "com.timing.prayer.ACTION_MIDNIGHT_REFRESH"
   const val EXTRA_PRAYER_TYPE = "extra_prayer_type"
   const val EXTRA_FORMATTED_TIME = "extra_formatted_time"
@@ -22,8 +23,11 @@ object PrayerAlarmScheduler {
   const val EXTRA_SOUND_ID = "extra_sound_id"
   const val EXTRA_OFFSET_MINUTES = "extra_offset_minutes"
   const val EXTRA_END_TIME_FORMATTED = "extra_end_time_formatted"
+  const val EXTRA_FAJR_END_EPOCH = "extra_fajr_end_epoch"
 
   const val FAJR_END_REMINDER_REQUEST_CODE = 2095
+  const val ISHRAQ_REMINDER_REQUEST_CODE = 2093
+  private const val FAJR_POST_SUNRISE_HIDE_REQUEST_CODE = 2094
   private const val MIDNIGHT_REQUEST_CODE = 2099
   private const val SUNRISE_REFRESH_REQUEST_CODE = 2098
   private const val NEXT_PRAYER_REFRESH_REQUEST_CODE = 2097
@@ -70,6 +74,20 @@ object PrayerAlarmScheduler {
         highLatitudeMethod = settings.highLatitudeMethod,
       )
 
+    val dayAfterCal = (tomorrowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+    val dayAfter =
+      PrayerTimeCalculator.calculateDay(
+        year = dayAfterCal.get(Calendar.YEAR),
+        month = dayAfterCal.get(Calendar.MONTH) + 1,
+        day = dayAfterCal.get(Calendar.DAY_OF_MONTH),
+        latitude = settings.location.latitude,
+        longitude = settings.location.longitude,
+        timeZoneId = settings.location.timeZoneId,
+        method = settings.calculationMethod,
+        asrMethod = settings.asrMethod,
+        highLatitudeMethod = settings.highLatitudeMethod,
+      )
+
     for (prayer in PrayerType.obligatoryPrayers) {
       val config = settings.alertFor(prayer)
       cancelPrayerAlarm(context, alarmManager, prayer)
@@ -108,48 +126,109 @@ object PrayerAlarmScheduler {
       scheduleExactAlarmClock(context, alarmManager, triggerMillis, pendingIntent)
     }
 
-    // Schedule Fajr end-time reminder (default 15 min before Sunrise)
+    // Cancel legacy single-request Fajr end alarm and schedule per-prayer end reminders
     cancelFajrEndReminder(context, alarmManager)
-    val todaySunriseMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
-    if (settings.fajrEndReminderEnabled) {
-      val minutesBefore = settings.fajrEndReminderMinutesBefore.coerceIn(5, 60)
+    for (prayer in PrayerType.obligatoryPrayers) {
+      cancelPrayerEndReminder(context, alarmManager, prayer)
+      val endCfg = settings.endReminderFor(prayer)
+      if (!endCfg.enabled) continue
+
+      val minutesBefore = endCfg.minutesBefore.coerceIn(5, 60)
       val offsetMillis = minutesBefore * 60_000L
-      val todayEndReminderTrigger = todaySunriseMillis - offsetMillis
-      val (triggerMillis, endFormatted) =
-        if (todayEndReminderTrigger > nowMillis) {
-          todayEndReminderTrigger to
-            PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
+      val todayEndEpoch =
+        PrayerTimeCalculator.prayerEndEpochMillis(today, prayer, tz, tomorrow) ?: continue
+      val todayEndMinutes =
+        PrayerTimeCalculator.endMinutesFor(today, prayer, tomorrow) ?: continue
+      val todayTrigger = todayEndEpoch - offsetMillis
+
+      val (triggerMillis, endFormatted, endEpochMillis) =
+        if (todayTrigger > nowMillis) {
+          Triple(
+            todayTrigger,
+            PrayerTimeCalculator.formatMinutes(todayEndMinutes, settings.use24HourFormat),
+            todayEndEpoch,
+          )
         } else {
-          val tomorrowSunriseMillis = PrayerTimeCalculator.prayerEpochMillis(tomorrow, PrayerType.SUNRISE, tz)
-          (tomorrowSunriseMillis - offsetMillis) to
-            PrayerTimeCalculator.formatMinutes(tomorrow.sunriseMinutes, settings.use24HourFormat)
+          val tomorrowEndEpoch =
+            PrayerTimeCalculator.prayerEndEpochMillis(tomorrow, prayer, tz, dayAfter) ?: continue
+          val tomorrowEndMinutes =
+            PrayerTimeCalculator.endMinutesFor(tomorrow, prayer, dayAfter) ?: continue
+          Triple(
+            tomorrowEndEpoch - offsetMillis,
+            PrayerTimeCalculator.formatMinutes(tomorrowEndMinutes, settings.use24HourFormat),
+            tomorrowEndEpoch,
+          )
         }
+
       val endIntent =
         Intent(context, PrayerAlarmReceiver::class.java).apply {
           action = ACTION_FAJR_END_REMINDER
+          putExtra(EXTRA_PRAYER_TYPE, prayer.name)
           putExtra(EXTRA_END_TIME_FORMATTED, endFormatted)
+          putExtra(EXTRA_FAJR_END_EPOCH, endEpochMillis)
           putExtra(EXTRA_CITY_NAME, settings.location.cityName)
-          putExtra(EXTRA_SOUND_ID, settings.fajrEndReminderSound.id)
+          putExtra(EXTRA_SOUND_ID, endCfg.sound.id)
           putExtra(EXTRA_OFFSET_MINUTES, minutesBefore)
         }
       val endPendingIntent =
         PendingIntent.getBroadcast(
           context,
-          FAJR_END_REMINDER_REQUEST_CODE,
+          prayer.endNotificationRequestCode,
           endIntent,
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
       scheduleExactAlarmClock(context, alarmManager, triggerMillis, endPendingIntent)
     }
 
-    // Schedule Sunrise refresh immediately after Sunrise starts so Fajr "Current" label clears reliably
+    // Schedule dismissible Ishraq notification 20 minutes after Sunrise when prohibited time ends
+    cancelIshraqReminder(context, alarmManager)
+    val todaySunriseMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
+    val tomorrowSunriseMillis = PrayerTimeCalculator.prayerEpochMillis(tomorrow, PrayerType.SUNRISE, tz)
+    if (settings.ishraqReminderEnabled) {
+      val todayIshraqMillis = todaySunriseMillis + PrayerTimeCalculator.FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS
+      val (triggerMillis, ishraqFormatted) =
+        if (todayIshraqMillis > nowMillis) {
+          todayIshraqMillis to
+            PrayerTimeCalculator.formatMinutes(today.sunriseMinutes + 20.0, settings.use24HourFormat)
+        } else {
+          (tomorrowSunriseMillis + PrayerTimeCalculator.FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS) to
+            PrayerTimeCalculator.formatMinutes(tomorrow.sunriseMinutes + 20.0, settings.use24HourFormat)
+        }
+      val ishraqIntent =
+        Intent(context, PrayerAlarmReceiver::class.java).apply {
+          action = ACTION_ISHRAQ_REMINDER
+          putExtra(EXTRA_FORMATTED_TIME, ishraqFormatted)
+          putExtra(EXTRA_CITY_NAME, settings.location.cityName)
+          putExtra(EXTRA_SOUND_ID, settings.ishraqReminderSound.id)
+        }
+      val ishraqPendingIntent =
+        PendingIntent.getBroadcast(
+          context,
+          ISHRAQ_REMINDER_REQUEST_CODE,
+          ishraqIntent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+      scheduleExactAlarmClock(context, alarmManager, triggerMillis, ishraqPendingIntent)
+    }
+
+    // Schedule Sunrise refresh immediately after Sunrise starts so Fajr "Current" clears and timer switches to elapsed "-"
     val sunriseTriggerMillis =
       if (todaySunriseMillis + 250L > nowMillis) {
         todaySunriseMillis + 250L
       } else {
-        PrayerTimeCalculator.prayerEpochMillis(tomorrow, PrayerType.SUNRISE, tz) + 250L
+        tomorrowSunriseMillis + 250L
       }
     scheduleTransitionRefresh(context, alarmManager, SUNRISE_REFRESH_REQUEST_CODE, sunriseTriggerMillis)
+
+    // Schedule refresh 20 minutes after Sunrise (-20:00) to hide the Fajr end countdown banner across panel & widgets
+    val todayHideAtMillis = todaySunriseMillis + PrayerTimeCalculator.FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS + 250L
+    val fajrHideTriggerMillis =
+      if (todayHideAtMillis > nowMillis) {
+        todayHideAtMillis
+      } else {
+        tomorrowSunriseMillis + PrayerTimeCalculator.FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS + 250L
+      }
+    scheduleTransitionRefresh(context, alarmManager, FAJR_POST_SUNRISE_HIDE_REQUEST_CODE, fajrHideTriggerMillis)
 
     // Schedule silent refresh immediately after the next obligatory prayer begins
     val nextPrayerInfo =
@@ -242,6 +321,42 @@ object PrayerAlarmScheduler {
       PendingIntent.getBroadcast(
         context,
         FAJR_END_REMINDER_REQUEST_CODE,
+        intent,
+        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+      )
+    if (pi != null) {
+      alarmManager.cancel(pi)
+      pi.cancel()
+    }
+  }
+
+  private fun cancelPrayerEndReminder(context: Context, alarmManager: AlarmManager, prayer: PrayerType) {
+    val intent =
+      Intent(context, PrayerAlarmReceiver::class.java).apply {
+        action = ACTION_FAJR_END_REMINDER
+      }
+    val pi =
+      PendingIntent.getBroadcast(
+        context,
+        prayer.endNotificationRequestCode,
+        intent,
+        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+      )
+    if (pi != null) {
+      alarmManager.cancel(pi)
+      pi.cancel()
+    }
+  }
+
+  private fun cancelIshraqReminder(context: Context, alarmManager: AlarmManager) {
+    val intent =
+      Intent(context, PrayerAlarmReceiver::class.java).apply {
+        action = ACTION_ISHRAQ_REMINDER
+      }
+    val pi =
+      PendingIntent.getBroadcast(
+        context,
+        ISHRAQ_REMINDER_REQUEST_CODE,
         intent,
         PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
       )

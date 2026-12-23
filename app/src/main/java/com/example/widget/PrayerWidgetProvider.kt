@@ -223,19 +223,28 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             if (settings.showJamatTimings) View.VISIBLE else View.GONE,
           )
 
-          val fajrEndMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
-          val isFajrCurrent = currentPrayer == PrayerType.FAJR && nowMillis < fajrEndMillis
+          val fajrEndWindow =
+            PrayerTimeCalculator.calculateFajrEndWindowState(
+              nowMillis = nowMillis,
+              todaySchedule = today,
+              timeZoneId = settings.location.timeZoneId,
+              use24HourFormat = settings.use24HourFormat,
+            )
           setViewVisibility(
             R.id.widget_fajr_end_group,
-            if (isFajrCurrent) View.VISIBLE else View.GONE,
+            if (fajrEndWindow.isVisible) View.VISIBLE else View.GONE,
           )
-          if (isFajrCurrent) {
-            val fajrEndFormatted =
-              PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
-            val fajrChronoBase = elapsedNow + maxOf(0L, fajrEndMillis - nowMillis)
-            setTextViewText(R.id.widget_fajr_end_label, "Fajr ends at $fajrEndFormatted")
+          if (fajrEndWindow.isVisible) {
+            val fajrChronoBase = elapsedNow + fajrEndWindow.signedRemainingMillis
+            val fajrLabel =
+              if (fajrEndWindow.isAfterSunrise) {
+                "Fajr ended at ${fajrEndWindow.formattedEndTime}"
+              } else {
+                "Fajr ends at ${fajrEndWindow.formattedEndTime}"
+              }
+            setTextViewText(R.id.widget_fajr_end_label, fajrLabel)
             setChronometerCountDown(R.id.widget_fajr_end_countdown, true)
-            setChronometer(R.id.widget_fajr_end_countdown, fajrChronoBase, "Left %s", true)
+            setChronometer(R.id.widget_fajr_end_countdown, fajrChronoBase, "%s", true)
           }
 
           setTextViewText(R.id.widget_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")

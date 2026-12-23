@@ -38,7 +38,17 @@ data class BikramiDateInfo(
     get() = "$day $monthName $year BK"
 }
 
+data class FajrEndWindowState(
+  val isVisible: Boolean,
+  val isAfterSunrise: Boolean,
+  val fajrEndEpochMillis: Long,
+  val hideAtEpochMillis: Long,
+  val signedRemainingMillis: Long,
+  val formattedEndTime: String,
+)
+
 object PrayerTimeCalculator {
+  const val FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS: Long = 20 * 60_000L
   private const val KAABA_LAT = 21.422487
   private const val KAABA_LON = 39.826206
 
@@ -354,6 +364,7 @@ object PrayerTimeCalculator {
     schedule: DailyPrayerSchedule,
     prayer: PrayerType,
     nextDaySchedule: DailyPrayerSchedule? = null,
+    ishaHanafiEnd: Boolean = false,
   ): Double? =
     when (prayer) {
       PrayerType.FAJR -> schedule.sunriseMinutes
@@ -361,7 +372,17 @@ object PrayerTimeCalculator {
       PrayerType.DHUHR -> schedule.asrMinutes
       PrayerType.ASR -> schedule.maghribMinutes
       PrayerType.MAGHRIB -> schedule.ishaMinutes
-      PrayerType.ISHA -> nextDaySchedule?.fajrMinutes ?: schedule.fajrMinutes
+      PrayerType.ISHA ->
+        if (ishaHanafiEnd) {
+          // Islamic night duration from Maghrib to Fajr (next day)
+          val maghribMins = schedule.maghribMinutes
+          val fajrMins = nextDaySchedule?.fajrMinutes ?: (schedule.fajrMinutes + 1440.0)
+          val nightDuration = positiveMod(fajrMins - maghribMins, 1440.0)
+          val midnightMins = maghribMins + nightDuration / 2.0
+          if (midnightMins >= 1440.0) midnightMins - 1440.0 else midnightMins
+        } else {
+          nextDaySchedule?.fajrMinutes ?: schedule.fajrMinutes
+        }
     }
 
   fun prayerEndEpochMillis(
@@ -369,6 +390,7 @@ object PrayerTimeCalculator {
     prayer: PrayerType,
     tz: TimeZone,
     nextDaySchedule: DailyPrayerSchedule? = null,
+    ishaHanafiEnd: Boolean = false,
   ): Long? =
     when (prayer) {
       PrayerType.FAJR -> prayerEpochMillis(schedule, PrayerType.SUNRISE, tz)
@@ -377,12 +399,46 @@ object PrayerTimeCalculator {
       PrayerType.ASR -> prayerEpochMillis(schedule, PrayerType.MAGHRIB, tz)
       PrayerType.MAGHRIB -> prayerEpochMillis(schedule, PrayerType.ISHA, tz)
       PrayerType.ISHA ->
-        if (nextDaySchedule != null) {
-          prayerEpochMillis(nextDaySchedule, PrayerType.FAJR, tz)
+        if (ishaHanafiEnd) {
+          val maghribEpoch = prayerEpochMillis(schedule, PrayerType.MAGHRIB, tz)
+          val fajrNextEpoch =
+            if (nextDaySchedule != null) {
+              prayerEpochMillis(nextDaySchedule, PrayerType.FAJR, tz)
+            } else {
+              prayerEpochMillis(schedule, PrayerType.FAJR, tz) + 24 * 3_600_000L
+            }
+          maghribEpoch + (fajrNextEpoch - maghribEpoch) / 2L
         } else {
-          prayerEpochMillis(schedule, PrayerType.FAJR, tz) + 24 * 3_600_000L
+          if (nextDaySchedule != null) {
+            prayerEpochMillis(nextDaySchedule, PrayerType.FAJR, tz)
+          } else {
+            prayerEpochMillis(schedule, PrayerType.FAJR, tz) + 24 * 3_600_000L
+          }
         }
     }
+
+  fun calculateFajrEndWindowState(
+    nowMillis: Long,
+    todaySchedule: DailyPrayerSchedule,
+    timeZoneId: String,
+    use24HourFormat: Boolean,
+    graceWindowMillis: Long = FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS,
+  ): FajrEndWindowState {
+    val tz = TimeZone.getTimeZone(timeZoneId)
+    val fajrMillis = prayerEpochMillis(todaySchedule, PrayerType.FAJR, tz)
+    val sunriseMillis = prayerEpochMillis(todaySchedule, PrayerType.SUNRISE, tz)
+    val hideAtMillis = sunriseMillis + graceWindowMillis.coerceAtLeast(0L)
+    val isVisible = nowMillis in fajrMillis until hideAtMillis
+    val isAfterSunrise = nowMillis in sunriseMillis until hideAtMillis
+    return FajrEndWindowState(
+      isVisible = isVisible,
+      isAfterSunrise = isAfterSunrise,
+      fajrEndEpochMillis = sunriseMillis,
+      hideAtEpochMillis = hideAtMillis,
+      signedRemainingMillis = sunriseMillis - nowMillis,
+      formattedEndTime = formatMinutes(todaySchedule.sunriseMinutes, use24HourFormat),
+    )
+  }
 
   fun jamatMinutesFor(schedule: DailyPrayerSchedule, prayer: PrayerType, config: JamatConfig): Double {
     return if (config.useFixedTime) {
@@ -515,6 +571,19 @@ object PrayerTimeCalculator {
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+  }
+
+  fun formatSignedCountdown(signedMillis: Long): String {
+    if (signedMillis >= 0L) {
+      return formatCountdown(signedMillis)
+    }
+    val elapsedMillis = -signedMillis
+    val totalSeconds = elapsedMillis / 1000L
+    return if (totalSeconds < 3600L) {
+      String.format(Locale.US, "-%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
+    } else {
+      "-${formatCountdown(elapsedMillis)}"
+    }
   }
 
   fun formatRemainingWithoutSeconds(millisRemaining: Long): String {

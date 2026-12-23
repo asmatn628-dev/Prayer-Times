@@ -181,10 +181,16 @@ object PrayerNotificationManager {
         )
 
     if (showFajrCountdown && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      val autoDismissDelayMillis =
+        maxOf(
+          1_000L,
+          (fajrEndEpochMillis + PrayerTimeCalculator.FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS) - nowMillis,
+        )
       builder
         .setWhen(fajrEndEpochMillis)
         .setUsesChronometer(true)
         .setChronometerCountDown(true)
+        .setTimeoutAfter(autoDismissDelayMillis)
     }
 
     if (sound == AdhanSound.SILENT) {
@@ -205,12 +211,14 @@ object PrayerNotificationManager {
     }
   }
 
-  fun showFajrEndReminder(
+  fun showPrayerEndReminder(
     context: Context,
+    prayerType: PrayerType,
     endTimeFormatted: String,
     cityName: String,
     sound: AdhanSound,
     minutesBefore: Int,
+    endEpochMillis: Long? = null,
   ) {
     if (!hasNotificationPermission(context)) return
     ensureChannels(context)
@@ -222,13 +230,15 @@ object PrayerNotificationManager {
     val contentPendingIntent =
       PendingIntent.getActivity(
         context,
-        PrayerAlarmScheduler.FAJR_END_REMINDER_REQUEST_CODE,
+        prayerType.endNotificationRequestCode,
         launchIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val title = "Fajr ends in $minutesBefore min ($endTimeFormatted)"
-    val subtitle = "Sunrise at $endTimeFormatted in $cityName · Complete Fajr prayer soon"
+    val boundaryLabel = prayerType.endBoundaryLabel()
+    val title = "${prayerType.displayName} ends in $minutesBefore min ($endTimeFormatted)"
+    val subtitle =
+      "$boundaryLabel at $endTimeFormatted in $cityName · Complete ${prayerType.displayName} prayer soon"
 
     val builder =
       NotificationCompat.Builder(context, channelIdForSound(sound))
@@ -236,9 +246,105 @@ object PrayerNotificationManager {
         .setColor(NOTIFICATION_BRAND_COLOR)
         .setContentTitle(title)
         .setContentText(subtitle)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
         .setContentIntent(contentPendingIntent)
         .setAutoCancel(true)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setPriority(
+          if (sound == AdhanSound.SILENT) {
+            NotificationCompat.PRIORITY_DEFAULT
+          } else {
+            NotificationCompat.PRIORITY_HIGH
+          }
+        )
+
+    if (endEpochMillis != null) {
+      val graceMillis =
+        if (prayerType == PrayerType.FAJR) {
+          PrayerTimeCalculator.FAJR_POST_SUNRISE_DISPLAY_WINDOW_MILLIS
+        } else {
+          0L
+        }
+      val autoDismissDelayMillis =
+        maxOf(1_000L, (endEpochMillis + graceMillis) - System.currentTimeMillis())
+      builder.setTimeoutAfter(autoDismissDelayMillis)
+    }
+
+    if (sound == AdhanSound.SILENT) {
+      builder.setSilent(true)
+    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      when {
+        sound == AdhanSound.DEFAULT_SYSTEM ->
+          builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+        sound.rawResId != null ->
+          builder.setSound(Uri.parse("android.resource://${context.packageName}/${sound.rawResId}"))
+      }
+    }
+
+    try {
+      NotificationManagerCompat.from(context)
+        .notify(prayerType.endNotificationRequestCode, builder.build())
+    } catch (_: SecurityException) {
+      // Permission revoked
+    }
+  }
+
+  fun showFajrEndReminder(
+    context: Context,
+    endTimeFormatted: String,
+    cityName: String,
+    sound: AdhanSound,
+    minutesBefore: Int,
+    fajrEndEpochMillis: Long? = null,
+  ) {
+    showPrayerEndReminder(
+      context = context,
+      prayerType = PrayerType.FAJR,
+      endTimeFormatted = endTimeFormatted,
+      cityName = cityName,
+      sound = sound,
+      minutesBefore = minutesBefore,
+      endEpochMillis = fajrEndEpochMillis,
+    )
+  }
+
+  fun showIshraqReminder(
+    context: Context,
+    ishraqTimeFormatted: String,
+    cityName: String,
+    sound: AdhanSound,
+  ) {
+    if (!hasNotificationPermission(context)) return
+    ensureChannels(context)
+
+    val launchIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    val contentPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        PrayerAlarmScheduler.ISHRAQ_REMINDER_REQUEST_CODE,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val title = "Ishraq Time Started · $ishraqTimeFormatted"
+    val subtitle =
+      "20 min after Sunrise in $cityName · Prohibited time ended, Ishraq & Qada prayers can now begin"
+
+    val builder =
+      NotificationCompat.Builder(context, channelIdForSound(sound))
+        .setSmallIcon(R.drawable.ic_stat_prayer)
+        .setColor(NOTIFICATION_BRAND_COLOR)
+        .setContentTitle(title)
+        .setContentText(subtitle)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
+        .setContentIntent(contentPendingIntent)
+        .setAutoCancel(true)
+        .setOngoing(false)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setPriority(
           if (sound == AdhanSound.SILENT) {
@@ -261,10 +367,17 @@ object PrayerNotificationManager {
 
     try {
       NotificationManagerCompat.from(context)
-        .notify(PrayerAlarmScheduler.FAJR_END_REMINDER_REQUEST_CODE, builder.build())
+        .notify(PrayerAlarmScheduler.ISHRAQ_REMINDER_REQUEST_CODE, builder.build())
     } catch (_: SecurityException) {
       // Permission revoked
     }
+  }
+
+  fun cancelExpiredFajrNotifications(context: Context) {
+    val nm = NotificationManagerCompat.from(context)
+    nm.cancel(PrayerType.FAJR.notificationRequestCode)
+    nm.cancel(PrayerType.FAJR.endNotificationRequestCode)
+    nm.cancel(PrayerAlarmScheduler.FAJR_END_REMINDER_REQUEST_CODE)
   }
 
   fun cancelPersistentPanel(context: Context) {
@@ -382,12 +495,18 @@ object PrayerNotificationManager {
         null -> null
         else -> currentPrayer.displayName
       }
-    val fajrEndMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
-    val isFajrCurrent = currentPrayer == PrayerType.FAJR && nowMillis < fajrEndMillis
-    val fajrEndFormatted = PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
-    val fajrRemainingMillis = maxOf(0L, fajrEndMillis - nowMillis)
-    val fajrChronoBase = elapsedNow + fajrRemainingMillis
-    val fajrRemainingShort = PrayerTimeCalculator.formatRemainingWithoutSeconds(fajrRemainingMillis)
+    val fajrEndWindow =
+      PrayerTimeCalculator.calculateFajrEndWindowState(
+        nowMillis = nowMillis,
+        todaySchedule = today,
+        timeZoneId = settings.location.timeZoneId,
+        use24HourFormat = settings.use24HourFormat,
+      )
+    val showFajrEnd = fajrEndWindow.isVisible
+    val fajrEndFormatted = fajrEndWindow.formattedEndTime
+    val fajrChronoBase = elapsedNow + fajrEndWindow.signedRemainingMillis
+    val fajrRemainingShort =
+      PrayerTimeCalculator.formatRemainingWithoutSeconds(maxOf(0L, fajrEndWindow.signedRemainingMillis))
 
     val currentText = currentDisplayName?.let { "Current: $it" } ?: ""
     val nextDisplayName =
@@ -395,9 +514,13 @@ object PrayerNotificationManager {
       else next.prayerType.displayName
     val nextPrefix = "Next: $nextDisplayName ${next.formattedTime}"
     val collapsedPrimaryPrefix =
-      if (isFajrCurrent) "Fajr ends $fajrEndFormatted" else nextPrefix
+      when {
+        showFajrEnd && fajrEndWindow.isAfterSunrise -> "Fajr ended $fajrEndFormatted"
+        showFajrEnd -> "Fajr ends $fajrEndFormatted"
+        else -> nextPrefix
+      }
     val collapsedPrimaryChronoBase =
-      if (isFajrCurrent) fajrChronoBase else nextChronoBase
+      if (showFajrEnd) fajrChronoBase else nextChronoBase
     val jamatDisplayName =
       if (jamatInfo.prayerType == PrayerType.DHUHR && todayIsFriday && !jamatInfo.isTomorrow) "Jumu'ah"
       else jamatInfo.prayerType.displayName
@@ -451,12 +574,18 @@ object PrayerNotificationManager {
 
         setViewVisibility(
           R.id.notif_fajr_end_group,
-          if (isFajrCurrent) View.VISIBLE else View.GONE,
+          if (showFajrEnd) View.VISIBLE else View.GONE,
         )
-        if (isFajrCurrent) {
-          setTextViewText(R.id.notif_fajr_end_label, "Fajr ends at $fajrEndFormatted")
+        if (showFajrEnd) {
+          val fajrEndLabel =
+            if (fajrEndWindow.isAfterSunrise) {
+              "Fajr ended at $fajrEndFormatted"
+            } else {
+              "Fajr ends at $fajrEndFormatted"
+            }
+          setTextViewText(R.id.notif_fajr_end_label, fajrEndLabel)
           setChronometerCountDown(R.id.notif_fajr_end_countdown, true)
-          setChronometer(R.id.notif_fajr_end_countdown, fajrChronoBase, "Left %s", true)
+          setChronometer(R.id.notif_fajr_end_countdown, fajrChronoBase, "%s", true)
         }
 
         setTextViewText(R.id.notif_label_dhuhr, if (todayIsFriday) "Jumu'ah" else "Dhuhr")
@@ -497,8 +626,12 @@ object PrayerNotificationManager {
 
     val fallbackParts =
       buildList {
-        if (isFajrCurrent) {
-          add("Fajr ends $fajrEndFormatted (in $fajrRemainingShort)")
+        if (showFajrEnd) {
+          if (fajrEndWindow.isAfterSunrise) {
+            add("Fajr ended $fajrEndFormatted (${PrayerTimeCalculator.formatSignedCountdown(fajrEndWindow.signedRemainingMillis)})")
+          } else {
+            add("Fajr ends $fajrEndFormatted (in $fajrRemainingShort)")
+          }
         } else if (currentText.isNotBlank()) {
           add(currentText)
         }

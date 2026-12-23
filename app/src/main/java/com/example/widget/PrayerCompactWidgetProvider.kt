@@ -155,20 +155,27 @@ class PrayerCompactWidgetProvider : AppWidgetProvider() {
         if (jamatInfo.prayerType == PrayerType.DHUHR && todayIsFriday && !jamatInfo.isTomorrow) "Jumu'ah"
         else jamatInfo.prayerType.displayName
 
-      val fajrEndMillis = PrayerTimeCalculator.prayerEpochMillis(today, PrayerType.SUNRISE, tz)
-      val isFajrCurrent = currentPrayer == PrayerType.FAJR && nowMillis < fajrEndMillis
-      val fajrEndFormatted =
-        PrayerTimeCalculator.formatMinutes(today.sunriseMinutes, settings.use24HourFormat)
-      val fajrChronoBase = elapsedNow + maxOf(0L, fajrEndMillis - nowMillis)
+      val fajrEndWindow =
+        PrayerTimeCalculator.calculateFajrEndWindowState(
+          nowMillis = nowMillis,
+          todaySchedule = today,
+          timeZoneId = settings.location.timeZoneId,
+          use24HourFormat = settings.use24HourFormat,
+        )
+      val showFajrEnd = fajrEndWindow.isVisible
+      val fajrEndFormatted = fajrEndWindow.formattedEndTime
+      val fajrChronoBase = elapsedNow + fajrEndWindow.signedRemainingMillis
 
       val nextLabelText =
         when {
-          isFajrCurrent && settings.showJamatTimings -> "Fajr ends"
-          isFajrCurrent -> "Fajr ends $fajrEndFormatted"
+          showFajrEnd && fajrEndWindow.isAfterSunrise && settings.showJamatTimings -> "Fajr ended"
+          showFajrEnd && fajrEndWindow.isAfterSunrise -> "Fajr ended $fajrEndFormatted"
+          showFajrEnd && settings.showJamatTimings -> "Fajr ends"
+          showFajrEnd -> "Fajr ends $fajrEndFormatted"
           settings.showJamatTimings -> "Next: $nextDisplayName"
           else -> "Next: $nextDisplayName ${next.formattedTime}"
         }
-      val primaryChronoBase = if (isFajrCurrent) fajrChronoBase else nextChronoBase
+      val primaryChronoBase = if (showFajrEnd) fajrChronoBase else nextChronoBase
       val jamatLabelText =
         if (jamatInfo.isInActiveJamatWindow || jamatInfo.prayerType != next.prayerType) {
           "Jamat: $jamatDisplayName ${jamatInfo.formattedTime}"

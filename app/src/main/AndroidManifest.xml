@@ -56,6 +56,7 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
                 <action android:name="com.timing.prayer.ACTION_PRAYER_ALARM" />
                 <action android:name="com.timing.prayer.ACTION_FAJR_END_REMINDER" />
+                <action android:name="com.timing.prayer.ACTION_ISHRAQ_REMINDER" />
                 <action android:name="com.timing.prayer.ACTION_MIDNIGHT_REFRESH" />
             </intent-filter>
         </receiver>
