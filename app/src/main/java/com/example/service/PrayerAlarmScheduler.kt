@@ -24,6 +24,7 @@ object PrayerAlarmScheduler {
   const val EXTRA_OFFSET_MINUTES = "extra_offset_minutes"
   const val EXTRA_END_TIME_FORMATTED = "extra_end_time_formatted"
   const val EXTRA_FAJR_END_EPOCH = "extra_fajr_end_epoch"
+  const val EXTRA_ISHA_HANAFI_END = "extra_isha_hanafi_end"
 
   const val FAJR_END_REMINDER_REQUEST_CODE = 2095
   const val ISHRAQ_REMINDER_REQUEST_CODE = 2093
@@ -88,6 +89,20 @@ object PrayerAlarmScheduler {
         highLatitudeMethod = settings.highLatitudeMethod,
       )
 
+    val yesterdayCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+    val yesterday =
+      PrayerTimeCalculator.calculateDay(
+        year = yesterdayCal.get(Calendar.YEAR),
+        month = yesterdayCal.get(Calendar.MONTH) + 1,
+        day = yesterdayCal.get(Calendar.DAY_OF_MONTH),
+        latitude = settings.location.latitude,
+        longitude = settings.location.longitude,
+        timeZoneId = settings.location.timeZoneId,
+        method = settings.calculationMethod,
+        asrMethod = settings.asrMethod,
+        highLatitudeMethod = settings.highLatitudeMethod,
+      )
+
     for (prayer in PrayerType.obligatoryPrayers) {
       val config = settings.alertFor(prayer)
       cancelPrayerAlarm(context, alarmManager, prayer)
@@ -135,30 +150,37 @@ object PrayerAlarmScheduler {
 
       val minutesBefore = endCfg.minutesBefore.coerceIn(5, 60)
       val offsetMillis = minutesBefore * 60_000L
-      val todayEndEpoch =
-        PrayerTimeCalculator.prayerEndEpochMillis(today, prayer, tz, tomorrow) ?: continue
-      val todayEndMinutes =
-        PrayerTimeCalculator.endMinutesFor(today, prayer, tomorrow) ?: continue
-      val todayTrigger = todayEndEpoch - offsetMillis
+      val ishaHanafiEnd = prayer == PrayerType.ISHA && endCfg.ishaHanafiEnd
 
-      val (triggerMillis, endFormatted, endEpochMillis) =
-        if (todayTrigger > nowMillis) {
-          Triple(
-            todayTrigger,
-            PrayerTimeCalculator.formatMinutes(todayEndMinutes, settings.use24HourFormat),
-            todayEndEpoch,
-          )
+      val candidatePairs =
+        if (prayer == PrayerType.ISHA) {
+          listOf(yesterday to today, today to tomorrow, tomorrow to dayAfter)
         } else {
-          val tomorrowEndEpoch =
-            PrayerTimeCalculator.prayerEndEpochMillis(tomorrow, prayer, tz, dayAfter) ?: continue
-          val tomorrowEndMinutes =
-            PrayerTimeCalculator.endMinutesFor(tomorrow, prayer, dayAfter) ?: continue
-          Triple(
-            tomorrowEndEpoch - offsetMillis,
-            PrayerTimeCalculator.formatMinutes(tomorrowEndMinutes, settings.use24HourFormat),
-            tomorrowEndEpoch,
-          )
+          listOf(today to tomorrow, tomorrow to dayAfter)
         }
+
+      var chosen: Triple<Long, String, Long>? = null
+      for ((sched, nextSched) in candidatePairs) {
+        val endEpoch =
+          PrayerTimeCalculator.prayerEndEpochMillis(
+            schedule = sched,
+            prayer = prayer,
+            tz = tz,
+            nextDaySchedule = nextSched,
+            ishaHanafiEnd = ishaHanafiEnd,
+          ) ?: continue
+        val trigger = endEpoch - offsetMillis
+        if (trigger > nowMillis + 1_000L) {
+          chosen =
+            Triple(
+              trigger,
+              PrayerTimeCalculator.formatEpochTime(endEpoch, tz, settings.use24HourFormat),
+              endEpoch,
+            )
+          break
+        }
+      }
+      val (triggerMillis, endFormatted, endEpochMillis) = chosen ?: continue
 
       val endIntent =
         Intent(context, PrayerAlarmReceiver::class.java).apply {
@@ -169,6 +191,7 @@ object PrayerAlarmScheduler {
           putExtra(EXTRA_CITY_NAME, settings.location.cityName)
           putExtra(EXTRA_SOUND_ID, endCfg.sound.id)
           putExtra(EXTRA_OFFSET_MINUTES, minutesBefore)
+          putExtra(EXTRA_ISHA_HANAFI_END, ishaHanafiEnd)
         }
       val endPendingIntent =
         PendingIntent.getBroadcast(

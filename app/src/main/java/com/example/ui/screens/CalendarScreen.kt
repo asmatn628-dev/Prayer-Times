@@ -218,6 +218,8 @@ fun CalendarScreen(
                   schedule = selectedSchedule,
                   nextDaySchedule = nextDaySched,
                   use24h = uiState.settings.use24HourFormat,
+                  ishaHanafiEnd = uiState.settings.endReminderFor(PrayerType.ISHA).ishaHanafiEnd,
+                  timeZoneId = uiState.settings.location.timeZoneId,
                   modifier = Modifier.weight(0.9f),
                 )
               }
@@ -245,6 +247,8 @@ fun CalendarScreen(
                 schedule = selectedSchedule,
                 nextDaySchedule = nextDaySched,
                 use24h = uiState.settings.use24HourFormat,
+                ishaHanafiEnd = uiState.settings.endReminderFor(PrayerType.ISHA).ishaHanafiEnd,
+                timeZoneId = uiState.settings.location.timeZoneId,
                 modifier = Modifier.fillMaxWidth(),
               )
             }
@@ -436,6 +440,8 @@ private fun SelectedDayScheduleCard(
   schedule: DailyPrayerSchedule,
   nextDaySchedule: DailyPrayerSchedule? = null,
   use24h: Boolean,
+  ishaHanafiEnd: Boolean = false,
+  timeZoneId: String = java.util.TimeZone.getDefault().id,
   modifier: Modifier = Modifier,
 ) {
   val dateText =
@@ -504,8 +510,25 @@ private fun SelectedDayScheduleCard(
               else MaterialTheme.colorScheme.onSurfaceVariant,
           )
           val endTimeText =
-            PrayerTimeCalculator.endMinutesFor(schedule, prayer, nextDaySchedule)
-              ?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, use24h) }
+            if (prayer == PrayerType.ISHA && ishaHanafiEnd) {
+              val tz = java.util.TimeZone.getTimeZone(timeZoneId)
+              PrayerTimeCalculator.prayerEndEpochMillis(
+                schedule = schedule,
+                prayer = prayer,
+                tz = tz,
+                nextDaySchedule = nextDaySchedule,
+                ishaHanafiEnd = true,
+              )?.let { epoch ->
+                PrayerTimeCalculator.formatEpochTime(epoch, tz, use24h)
+              }
+            } else {
+              PrayerTimeCalculator.endMinutesFor(
+                schedule = schedule,
+                prayer = prayer,
+                nextDaySchedule = nextDaySchedule,
+                ishaHanafiEnd = false,
+              )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, use24h) }
+            }
           Column(horizontalAlignment = Alignment.End) {
             Text(
               text = PrayerTimeCalculator.formatMinutes(schedule.minutesFor(prayer), use24h),

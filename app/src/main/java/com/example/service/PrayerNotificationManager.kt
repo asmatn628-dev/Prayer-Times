@@ -219,6 +219,7 @@ object PrayerNotificationManager {
     sound: AdhanSound,
     minutesBefore: Int,
     endEpochMillis: Long? = null,
+    ishaHanafiEnd: Boolean = false,
   ) {
     if (!hasNotificationPermission(context)) return
     ensureChannels(context)
@@ -235,8 +236,20 @@ object PrayerNotificationManager {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val boundaryLabel = prayerType.endBoundaryLabel()
-    val title = "${prayerType.displayName} ends in $minutesBefore min ($endTimeFormatted)"
+    val boundaryLabel = prayerType.endBoundaryLabel(ishaHanafiEnd = ishaHanafiEnd)
+    val effectiveMinutes =
+      if (endEpochMillis != null) {
+        val remainingMillis = endEpochMillis - System.currentTimeMillis()
+        val configuredWindowMillis = minutesBefore * 60_000L + 30_000L
+        if (remainingMillis in 1L..configuredWindowMillis) {
+          ((remainingMillis + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+        } else {
+          minutesBefore
+        }
+      } else {
+        minutesBefore
+      }
+    val title = "${prayerType.displayName} ends in $effectiveMinutes min ($endTimeFormatted)"
     val subtitle =
       "$boundaryLabel at $endTimeFormatted in $cityName · Complete ${prayerType.displayName} prayer soon"
 

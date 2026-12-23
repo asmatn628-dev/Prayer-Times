@@ -417,6 +417,38 @@ object PrayerTimeCalculator {
         }
     }
 
+  /**
+   * Resolves the end epoch for an active Isha window, checking the previous night's
+   * (yesterday -> today) span whenever [nowMillis] is after midnight and before today's Fajr.
+   */
+  fun resolveActiveIshaEndEpochMillis(
+    nowMillis: Long,
+    yesterdaySchedule: DailyPrayerSchedule,
+    todaySchedule: DailyPrayerSchedule,
+    tomorrowSchedule: DailyPrayerSchedule,
+    tz: TimeZone,
+    ishaHanafiEnd: Boolean,
+  ): Long? {
+    val fajrTodayEpoch = prayerEpochMillis(todaySchedule, PrayerType.FAJR, tz)
+    return if (nowMillis < fajrTodayEpoch) {
+      prayerEndEpochMillis(
+        schedule = yesterdaySchedule,
+        prayer = PrayerType.ISHA,
+        tz = tz,
+        nextDaySchedule = todaySchedule,
+        ishaHanafiEnd = ishaHanafiEnd,
+      )
+    } else {
+      prayerEndEpochMillis(
+        schedule = todaySchedule,
+        prayer = PrayerType.ISHA,
+        tz = tz,
+        nextDaySchedule = tomorrowSchedule,
+        ishaHanafiEnd = ishaHanafiEnd,
+      )
+    }
+  }
+
   fun calculateFajrEndWindowState(
     nowMillis: Long,
     todaySchedule: DailyPrayerSchedule,
@@ -563,6 +595,18 @@ object PrayerTimeCalculator {
       }
       String.format(Locale.US, "%d:%02d %s", hour12, minute, amPm)
     }
+  }
+
+  /**
+   * Formats an epoch timestamp in [tz] rounded to the nearest minute, ensuring displayed
+   * end times always match the exact alarm trigger instant across DST changes and rounding.
+   */
+  fun formatEpochTime(epochMillis: Long, tz: TimeZone, use24HourFormat: Boolean): String {
+    val roundedEpoch = ((epochMillis + 30_000L) / 60_000L) * 60_000L
+    val cal = Calendar.getInstance(tz).apply { timeInMillis = roundedEpoch }
+    val minutesFromMidnight =
+      (cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)).toDouble()
+    return formatMinutes(minutesFromMidnight, use24HourFormat)
   }
 
   fun formatCountdown(millisRemaining: Long): String {

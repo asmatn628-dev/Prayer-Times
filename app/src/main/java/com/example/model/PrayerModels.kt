@@ -17,14 +17,14 @@ enum class PrayerType(
   MAGHRIB("Maghrib", "المغرب", true, 2004, 2104),
   ISHA("Isha", "العشاء", true, 2005, 2105);
 
-  fun endBoundaryLabel(): String =
+  fun endBoundaryLabel(ishaHanafiEnd: Boolean = false): String =
     when (this) {
       FAJR -> "Sunrise"
       SUNRISE -> "Sunrise"
       DHUHR -> "Asr"
       ASR -> "Maghrib"
       MAGHRIB -> "Isha"
-      ISHA -> "Fajr"
+      ISHA -> if (ishaHanafiEnd) "Islamic Midnight" else "Fajr"
     }
 
   companion object {

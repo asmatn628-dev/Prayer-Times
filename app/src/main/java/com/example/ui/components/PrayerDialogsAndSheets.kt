@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -75,6 +77,7 @@ import com.example.model.SavedLocation
 import com.example.ui.theme.TabularTimeStyle
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1121,7 +1124,8 @@ fun PrayerEndReminderEditorSheet(
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val minuteOptions = listOf(5, 10, 15, 20, 30, 45, 60)
-  val boundaryLabel = prayerType.endBoundaryLabel()
+  val boundaryLabel =
+    prayerType.endBoundaryLabel(ishaHanafiEnd = prayerType == PrayerType.ISHA && config.ishaHanafiEnd)
 
   ModalBottomSheet(
     onDismissRequest = {
@@ -1134,6 +1138,7 @@ fun PrayerEndReminderEditorSheet(
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp)
           .padding(bottom = 28.dp),
     ) {
@@ -1141,7 +1146,7 @@ fun PrayerEndReminderEditorSheet(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
           Text(
             text = "${prayerType.displayName} End Reminder",
             style = MaterialTheme.typography.headlineMedium,
@@ -1168,6 +1173,7 @@ fun PrayerEndReminderEditorSheet(
       if (prayerType == PrayerType.ISHA) {
         Spacer(modifier = Modifier.height(14.dp))
         Surface(
+          onClick = { onConfigChanged(config.copy(ishaHanafiEnd = !config.ishaHanafiEnd)) },
           shape = RoundedCornerShape(16.dp),
           color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1177,7 +1183,7 @@ fun PrayerEndReminderEditorSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
               Text(
                 text = "Hanafi Isha End (Islamic Midnight)",
                 style = MaterialTheme.typography.titleSmall,
@@ -1237,7 +1243,7 @@ fun PrayerEndReminderEditorSheet(
       androidx.compose.material3.Slider(
         value = config.minutesBefore.toFloat().coerceIn(5f, 60f),
         onValueChange = { value ->
-          onConfigChanged(config.copy(minutesBefore = value.toInt().coerceIn(5, 60)))
+          onConfigChanged(config.copy(minutesBefore = value.roundToInt().coerceIn(5, 60)))
         },
         valueRange = 5f..60f,
         steps = 10,

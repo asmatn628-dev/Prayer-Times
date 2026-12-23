@@ -106,4 +106,78 @@ class ExampleRobolectricTest {
     // Updating both 4x2 and 4x1 widgets completes without error
     PrayerWidgetProvider.updateAllWidgets(context, settings)
   }
+
+  @Test
+  fun `isha end reminder schedules alarm with hanafi midnight extra and persists preference`() =
+    kotlinx.coroutines.runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val repo = com.example.data.PrayerPreferencesRepository(context)
+      val ishaType = com.example.model.PrayerType.ISHA
+
+      repo.updatePrayerEndReminder(
+        ishaType,
+        com.example.model.PrayerEndReminderConfig(
+          enabled = true,
+          minutesBefore = 20,
+          sound = com.example.model.AdhanSound.SOFT_CHIME,
+          ishaHanafiEnd = true,
+        ),
+      )
+      val loaded = repo.getCurrentSettings()
+      val loadedIsha = loaded.endReminderFor(ishaType)
+      assertTrue(loadedIsha.enabled)
+      assertEquals(20, loadedIsha.minutesBefore)
+      assertEquals(true, loadedIsha.ishaHanafiEnd)
+
+      val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+      org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
+      val shadowAlarm = shadowOf(alarmManager)
+
+      PrayerAlarmScheduler.scheduleUpcomingAlarms(context, loaded)
+
+      val ishaEndAlarm =
+        shadowAlarm.scheduledAlarms.firstOrNull { scheduled ->
+          val intent = shadowOf(scheduled.operation).savedIntent
+          intent.action == PrayerAlarmScheduler.ACTION_FAJR_END_REMINDER &&
+            intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_TYPE) == ishaType.name
+        }
+      assertNotNull("Expected Isha end reminder alarm to be scheduled", ishaEndAlarm)
+      val savedIntent = shadowOf(ishaEndAlarm!!.operation).savedIntent
+      assertEquals(true, savedIntent.getBooleanExtra(PrayerAlarmScheduler.EXTRA_ISHA_HANAFI_END, false))
+      assertEquals(20, savedIntent.getIntExtra(PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES, -1))
+      assertTrue(savedIntent.getLongExtra(PrayerAlarmScheduler.EXTRA_FAJR_END_EPOCH, -1L) > 0L)
+
+      repo.resetAllEndRemindersToDefaults()
+      val afterReset = repo.getCurrentSettings().endReminderFor(ishaType)
+      assertEquals(false, afterReset.enabled)
+      assertEquals(false, afterReset.ishaHanafiEnd)
+    }
+
+  @Test
+  fun `isha end reminder notification shows Islamic Midnight boundary when hanafi mode is enabled`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+
+    val notificationManager =
+      app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val shadowNm = shadowOf(notificationManager)
+
+    PrayerNotificationManager.showPrayerEndReminder(
+      context = app,
+      prayerType = com.example.model.PrayerType.ISHA,
+      endTimeFormatted = "11:30 PM",
+      cityName = "Makkah",
+      sound = com.example.model.AdhanSound.SOFT_CHIME,
+      minutesBefore = 15,
+      endEpochMillis = null,
+      ishaHanafiEnd = true,
+    )
+
+    val posted = shadowNm.getNotification(com.example.model.PrayerType.ISHA.endNotificationRequestCode)
+    assertNotNull(posted)
+    val title = posted.extras.getString(android.app.Notification.EXTRA_TITLE) ?: ""
+    val text = posted.extras.getString(android.app.Notification.EXTRA_TEXT) ?: ""
+    assertTrue("Expected title to mention Isha ends in 15 min, got: $title", title.contains("Isha ends in 15 min"))
+    assertTrue("Expected text to mention Islamic Midnight, got: $text", text.contains("Islamic Midnight"))
+  }
 }

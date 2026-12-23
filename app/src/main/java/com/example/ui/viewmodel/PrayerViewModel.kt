@@ -66,6 +66,7 @@ data class CalendarMonthState(
 data class PrayerUiState(
   val settings: PrayerSettings = PrayerSettings(),
   val nowEpochMillis: Long = System.currentTimeMillis(),
+  val yesterdaySchedule: DailyPrayerSchedule? = null,
   val todaySchedule: DailyPrayerSchedule? = null,
   val tomorrowSchedule: DailyPrayerSchedule? = null,
   val currentPrayer: PrayerType? = null,
@@ -246,6 +247,21 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         val hijriAdjustment = settings.effectiveHijriAdjustment()
         val hijriLocKey =
           HijriDateHelper.buildLocationKey(settings.location, hijriAuthority, hijriAdjustment)
+
+        val yesterdayCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+        val yesterday =
+          PrayerTimeCalculator.calculateDay(
+            year = yesterdayCal.get(Calendar.YEAR),
+            month = yesterdayCal.get(Calendar.MONTH) + 1,
+            day = yesterdayCal.get(Calendar.DAY_OF_MONTH),
+            latitude = settings.location.latitude,
+            longitude = settings.location.longitude,
+            timeZoneId = settings.location.timeZoneId,
+            method = settings.calculationMethod,
+            asrMethod = settings.asrMethod,
+            highLatitudeMethod = settings.highLatitudeMethod,
+            hijriDayAdjustment = hijriAdjustment,
+          )
 
         val today =
           PrayerTimeCalculator.calculateDay(
@@ -458,6 +474,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         PrayerUiState(
           settings = settings,
           nowEpochMillis = nowMillis,
+          yesterdaySchedule = yesterday,
           todaySchedule = today,
           tomorrowSchedule = tomorrow,
           currentPrayer = currentPrayer,
@@ -1119,18 +1136,73 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
   fun sendTestPrayerEndNotification(prayer: PrayerType) {
     val settings = uiState.value.settings
     val today = uiState.value.todaySchedule
+    val yesterday = uiState.value.yesterdaySchedule
     val tomorrow = uiState.value.tomorrowSchedule
     val tz = TimeZone.getTimeZone(settings.location.timeZoneId)
     val endConfig = settings.endReminderFor(prayer)
-    val endTimeText =
+    val ishaHanafiEnd = prayer == PrayerType.ISHA && endConfig.ishaHanafiEnd
+    val nowMillis = uiState.value.nowEpochMillis
+    val endEpoch =
       if (today != null) {
-        val mins = PrayerTimeCalculator.endMinutesFor(today, prayer, tomorrow) ?: today.minutesFor(prayer)
-        PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat)
+        if (prayer == PrayerType.ISHA) {
+          val resolvedYesterday =
+            yesterday ?: run {
+              val yCal =
+                Calendar.getInstance(tz).apply {
+                  set(Calendar.YEAR, today.year)
+                  set(Calendar.MONTH, today.month - 1)
+                  set(Calendar.DAY_OF_MONTH, today.day)
+                  add(Calendar.DAY_OF_MONTH, -1)
+                }
+              PrayerTimeCalculator.calculateDay(
+                year = yCal.get(Calendar.YEAR),
+                month = yCal.get(Calendar.MONTH) + 1,
+                day = yCal.get(Calendar.DAY_OF_MONTH),
+                latitude = settings.location.latitude,
+                longitude = settings.location.longitude,
+                timeZoneId = settings.location.timeZoneId,
+                method = settings.calculationMethod,
+                asrMethod = settings.asrMethod,
+                highLatitudeMethod = settings.highLatitudeMethod,
+              )
+            }
+          val yesterdayEnd =
+            PrayerTimeCalculator.prayerEndEpochMillis(
+              schedule = resolvedYesterday,
+              prayer = prayer,
+              tz = tz,
+              nextDaySchedule = today,
+              ishaHanafiEnd = ishaHanafiEnd,
+            )
+          if (yesterdayEnd != null && yesterdayEnd > nowMillis) {
+            yesterdayEnd
+          } else {
+            PrayerTimeCalculator.prayerEndEpochMillis(
+              schedule = today,
+              prayer = prayer,
+              tz = tz,
+              nextDaySchedule = tomorrow,
+              ishaHanafiEnd = ishaHanafiEnd,
+            )
+          }
+        } else {
+          PrayerTimeCalculator.prayerEndEpochMillis(
+            schedule = today,
+            prayer = prayer,
+            tz = tz,
+            nextDaySchedule = tomorrow,
+            ishaHanafiEnd = false,
+          )
+        }
+      } else {
+        null
+      }
+    val endTimeText =
+      if (endEpoch != null) {
+        PrayerTimeCalculator.formatEpochTime(endEpoch, tz, settings.use24HourFormat)
       } else {
         "--:--"
       }
-    val endEpoch =
-      today?.let { PrayerTimeCalculator.prayerEndEpochMillis(it, prayer, tz, tomorrow) }
     PrayerNotificationManager.showPrayerEndReminder(
       context = appContext,
       prayerType = prayer,
@@ -1139,6 +1211,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
       sound = endConfig.sound,
       minutesBefore = endConfig.minutesBefore,
       endEpochMillis = endEpoch,
+      ishaHanafiEnd = ishaHanafiEnd,
     )
   }
 

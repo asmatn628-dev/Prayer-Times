@@ -536,15 +536,51 @@ fun PrayerTimesRoot(viewModel: PrayerViewModel) {
 
     val endPrayerToEdit = editingPrayerEndReminder
     if (endPrayerToEdit != null) {
+      val endCfg = uiState.settings.endReminderFor(endPrayerToEdit)
+      val ishaHanafiEnd = endPrayerToEdit == PrayerType.ISHA && endCfg.ishaHanafiEnd
       val endTimeText =
         uiState.todaySchedule?.let { sched ->
-          PrayerTimeCalculator.endMinutesFor(sched, endPrayerToEdit, uiState.tomorrowSchedule)?.let { mins ->
-            PrayerTimeCalculator.formatMinutes(mins, uiState.settings.use24HourFormat)
+          val tz = java.util.TimeZone.getTimeZone(uiState.settings.location.timeZoneId)
+          if (endPrayerToEdit == PrayerType.ISHA) {
+            val yesterdayEnd =
+              uiState.yesterdaySchedule?.let { yesterday ->
+                PrayerTimeCalculator.prayerEndEpochMillis(
+                  schedule = yesterday,
+                  prayer = PrayerType.ISHA,
+                  tz = tz,
+                  nextDaySchedule = sched,
+                  ishaHanafiEnd = ishaHanafiEnd,
+                )
+              }
+            val endEpoch =
+              if (yesterdayEnd != null && yesterdayEnd > uiState.nowEpochMillis) {
+                yesterdayEnd
+              } else {
+                PrayerTimeCalculator.prayerEndEpochMillis(
+                  schedule = sched,
+                  prayer = PrayerType.ISHA,
+                  tz = tz,
+                  nextDaySchedule = uiState.tomorrowSchedule,
+                  ishaHanafiEnd = ishaHanafiEnd,
+                )
+              }
+            endEpoch?.let { epoch ->
+              PrayerTimeCalculator.formatEpochTime(epoch, tz, uiState.settings.use24HourFormat)
+            }
+          } else {
+            PrayerTimeCalculator.endMinutesFor(
+              schedule = sched,
+              prayer = endPrayerToEdit,
+              nextDaySchedule = uiState.tomorrowSchedule,
+              ishaHanafiEnd = false,
+            )?.let { mins ->
+              PrayerTimeCalculator.formatMinutes(mins, uiState.settings.use24HourFormat)
+            }
           }
         }
       PrayerEndReminderEditorSheet(
         prayerType = endPrayerToEdit,
-        config = uiState.settings.endReminderFor(endPrayerToEdit),
+        config = endCfg,
         endTimeText = endTimeText,
         previewingSound = uiState.previewingSound,
         onConfigChanged = { updated -> viewModel.updatePrayerEndReminder(endPrayerToEdit, updated) },

@@ -436,13 +436,60 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Column(modifier = Modifier.weight(1f)) {
+                  val ishaHanafiEnd =
+                    uiState.currentPrayer == PrayerType.ISHA &&
+                      settings.endReminderFor(PrayerType.ISHA).ishaHanafiEnd
+                  val activeIshaEndEpoch =
+                    if (schedule != null && uiState.currentPrayer == PrayerType.ISHA) {
+                      val yesterdaySched = uiState.yesterdaySchedule
+                      val tomorrowSched = uiState.tomorrowSchedule
+                      if (yesterdaySched != null && tomorrowSched != null) {
+                        PrayerTimeCalculator.resolveActiveIshaEndEpochMillis(
+                          nowMillis = uiState.nowEpochMillis,
+                          yesterdaySchedule = yesterdaySched,
+                          todaySchedule = schedule,
+                          tomorrowSchedule = tomorrowSched,
+                          tz = tz,
+                          ishaHanafiEnd = ishaHanafiEnd,
+                        )
+                      } else {
+                        val fajrEpochToday =
+                          PrayerTimeCalculator.prayerEpochMillis(schedule, PrayerType.FAJR, tz)
+                        if (!ishaHanafiEnd && uiState.nowEpochMillis < fajrEpochToday) {
+                          fajrEpochToday
+                        } else {
+                          PrayerTimeCalculator.prayerEndEpochMillis(
+                            schedule = schedule,
+                            prayer = PrayerType.ISHA,
+                            tz = tz,
+                            nextDaySchedule = tomorrowSched,
+                            ishaHanafiEnd = ishaHanafiEnd,
+                          )
+                        }
+                      }
+                    } else {
+                      null
+                    }
+                  val ishaMidnightPassed =
+                    uiState.currentPrayer == PrayerType.ISHA &&
+                      ishaHanafiEnd &&
+                      activeIshaEndEpoch != null &&
+                      activeIshaEndEpoch <= uiState.nowEpochMillis
                   val currentEndText =
                     if (schedule != null && uiState.currentPrayer != null) {
-                      PrayerTimeCalculator.endMinutesFor(
-                        schedule = schedule,
-                        prayer = uiState.currentPrayer,
-                        nextDaySchedule = uiState.tomorrowSchedule,
-                      )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat) }
+                      when (val cp = uiState.currentPrayer) {
+                        PrayerType.ISHA ->
+                          activeIshaEndEpoch?.let { epoch ->
+                            PrayerTimeCalculator.formatEpochTime(epoch, tz, settings.use24HourFormat)
+                          }
+                        else ->
+                          PrayerTimeCalculator.endMinutesFor(
+                            schedule = schedule,
+                            prayer = cp,
+                            nextDaySchedule = uiState.tomorrowSchedule,
+                            ishaHanafiEnd = false,
+                          )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat) }
+                      }
                     } else {
                       null
                     }
@@ -452,6 +499,12 @@ fun TodayScreen(
                         val name = if (uiState.isFriday) "Jumu'ah" else "Dhuhr"
                         if (currentEndText != null) "Current: $name · Ends $currentEndText" else "Current: $name"
                       }
+                      PrayerType.ISHA ->
+                        when {
+                          ishaMidnightPassed -> "Current: Isha · Midnight passed"
+                          currentEndText != null -> "Current: Isha · Ends $currentEndText"
+                          else -> "Current: Isha"
+                        }
                       null -> "Sunrise passed · Fajr ended"
                       else ->
                         if (currentEndText != null) "Current: ${cp.displayName} · Ends $currentEndText"
@@ -768,12 +821,28 @@ fun TodayScreen(
               schedule.minutesFor(prayer),
               settings.use24HourFormat,
             )
+          val ishaHanafiEnd =
+            prayer == PrayerType.ISHA &&
+              settings.endReminderFor(PrayerType.ISHA).ishaHanafiEnd
           val endTimeText =
-            PrayerTimeCalculator.endMinutesFor(
-              schedule = schedule,
-              prayer = prayer,
-              nextDaySchedule = uiState.tomorrowSchedule,
-            )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat) }
+            if (ishaHanafiEnd) {
+              PrayerTimeCalculator.prayerEndEpochMillis(
+                schedule = schedule,
+                prayer = prayer,
+                tz = tz,
+                nextDaySchedule = uiState.tomorrowSchedule,
+                ishaHanafiEnd = true,
+              )?.let { epoch ->
+                PrayerTimeCalculator.formatEpochTime(epoch, tz, settings.use24HourFormat)
+              }
+            } else {
+              PrayerTimeCalculator.endMinutesFor(
+                schedule = schedule,
+                prayer = prayer,
+                nextDaySchedule = uiState.tomorrowSchedule,
+                ishaHanafiEnd = false,
+              )?.let { mins -> PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat) }
+            }
           val startEpoch = PrayerTimeCalculator.prayerEpochMillis(schedule, prayer, tz)
 
           val jamatConfig = settings.effectiveJamatFor(prayer, uiState.isFriday)
@@ -841,7 +910,11 @@ fun TodayScreen(
             endRemainingText = fajrRemainingText,
             endAlertNote =
               settings.endReminderFor(prayer).takeIf { prayer.isObligatory && it.enabled }?.let { cfg ->
-                "End alert: ${cfg.minutesBefore}m before"
+                if (prayer == PrayerType.ISHA && cfg.ishaHanafiEnd) {
+                  "End alert: ${cfg.minutesBefore}m · Midnight"
+                } else {
+                  "End alert: ${cfg.minutesBefore}m before"
+                }
               },
             isCurrent = isCurrent,
             isInJamatWindow = isInJamatWindow,

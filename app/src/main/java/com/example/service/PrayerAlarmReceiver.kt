@@ -88,22 +88,32 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             val endFormatted = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_END_TIME_FORMATTED) ?: ""
             val endEpoch =
               intent.getLongExtra(PrayerAlarmScheduler.EXTRA_FAJR_END_EPOCH, -1L).takeIf { it > 0L }
-            val cityName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_CITY_NAME) ?: settings.location.cityName
-            val soundId = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_SOUND_ID)
-            val minutesBefore =
-              intent.getIntExtra(
-                PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES,
-                endConfig.minutesBefore,
+            val nowMillis = System.currentTimeMillis()
+            if (endEpoch == null || nowMillis < endEpoch) {
+              val cityName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_CITY_NAME) ?: settings.location.cityName
+              val soundId = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_SOUND_ID)
+              val minutesBefore =
+                intent.getIntExtra(
+                  PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES,
+                  endConfig.minutesBefore,
+                )
+              val ishaHanafiEnd =
+                prayerType == PrayerType.ISHA &&
+                  intent.getBooleanExtra(
+                    PrayerAlarmScheduler.EXTRA_ISHA_HANAFI_END,
+                    endConfig.ishaHanafiEnd,
+                  )
+              PrayerNotificationManager.showPrayerEndReminder(
+                context = appContext,
+                prayerType = prayerType,
+                endTimeFormatted = endFormatted,
+                cityName = cityName,
+                sound = if (soundId != null) AdhanSound.fromId(soundId) else endConfig.sound,
+                minutesBefore = minutesBefore,
+                endEpochMillis = endEpoch,
+                ishaHanafiEnd = ishaHanafiEnd,
               )
-            PrayerNotificationManager.showPrayerEndReminder(
-              context = appContext,
-              prayerType = prayerType,
-              endTimeFormatted = endFormatted,
-              cityName = cityName,
-              sound = if (soundId != null) AdhanSound.fromId(soundId) else endConfig.sound,
-              minutesBefore = minutesBefore,
-              endEpochMillis = endEpoch,
-            )
+            }
           }
         } else if (action == PrayerAlarmScheduler.ACTION_ISHRAQ_REMINDER) {
           if (settings.ishraqReminderEnabled) {

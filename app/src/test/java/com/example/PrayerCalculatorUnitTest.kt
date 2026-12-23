@@ -861,6 +861,179 @@ class PrayerCalculatorUnitTest {
     val requestCodes = com.example.model.PrayerType.entries.map { it.endNotificationRequestCode }.toSet()
     assertEquals(com.example.model.PrayerType.entries.size, requestCodes.size)
   }
+
+  @Test
+  fun `isha hanafi end calculates islamic midnight accurately and updates boundary label`() {
+    assertEquals("Fajr", com.example.model.PrayerType.ISHA.endBoundaryLabel(ishaHanafiEnd = false))
+    assertEquals(
+      "Islamic Midnight",
+      com.example.model.PrayerType.ISHA.endBoundaryLabel(ishaHanafiEnd = true),
+    )
+
+    // Case 1: Maghrib 17:00 (1020m), next Fajr 05:30 (330m) -> night 12h30m (750m) -> midnight 23:15 (1395m)
+    val winterDay =
+      com.example.model.DailyPrayerSchedule(
+        year = 2026,
+        month = 12,
+        day = 22,
+        hijriDateText = "",
+        fajrMinutes = 330.0,
+        sunriseMinutes = 420.0,
+        dhuhrMinutes = 730.0,
+        asrMinutes = 900.0,
+        maghribMinutes = 1020.0,
+        ishaMinutes = 1110.0,
+      )
+    val winterNext = winterDay.copy(day = 23, fajrMinutes = 330.0)
+    assertEquals(
+      1395.0,
+      PrayerTimeCalculator.endMinutesFor(
+        schedule = winterDay,
+        prayer = com.example.model.PrayerType.ISHA,
+        nextDaySchedule = winterNext,
+        ishaHanafiEnd = true,
+      )!!,
+      0.001,
+    )
+    assertEquals(
+      330.0,
+      PrayerTimeCalculator.endMinutesFor(
+        schedule = winterDay,
+        prayer = com.example.model.PrayerType.ISHA,
+        nextDaySchedule = winterNext,
+        ishaHanafiEnd = false,
+      )!!,
+      0.001,
+    )
+
+    val tz = java.util.TimeZone.getTimeZone("UTC")
+    val maghribEpoch =
+      PrayerTimeCalculator.prayerEpochMillis(winterDay, com.example.model.PrayerType.MAGHRIB, tz)
+    val nextFajrEpoch =
+      PrayerTimeCalculator.prayerEpochMillis(winterNext, com.example.model.PrayerType.FAJR, tz)
+    val expectedMidnightEpoch = maghribEpoch + (nextFajrEpoch - maghribEpoch) / 2L
+    assertEquals(
+      expectedMidnightEpoch,
+      PrayerTimeCalculator.prayerEndEpochMillis(
+        schedule = winterDay,
+        prayer = com.example.model.PrayerType.ISHA,
+        tz = tz,
+        nextDaySchedule = winterNext,
+        ishaHanafiEnd = true,
+      ),
+    )
+
+    // Case 2: Short summer night wraps past midnight: Maghrib 21:00 (1260m), next Fajr 04:00 (240m) -> 00:30 (30m)
+    val summerDay = winterDay.copy(month = 6, day = 21, maghribMinutes = 1260.0, ishaMinutes = 1350.0)
+    val summerNext = summerDay.copy(day = 22, fajrMinutes = 240.0)
+    assertEquals(
+      30.0,
+      PrayerTimeCalculator.endMinutesFor(
+        schedule = summerDay,
+        prayer = com.example.model.PrayerType.ISHA,
+        nextDaySchedule = summerNext,
+        ishaHanafiEnd = true,
+      )!!,
+      0.001,
+    )
+
+    // Case 3: Fall-back DST night in America/New_York (2026-11-01 clocks repeat 1 AM -> 13h night)
+    // Maghrib 17:00 EDT to next Fajr 05:00 EST -> midpoint is 23:30 EDT (6h30m after Maghrib)
+    val nyTz = java.util.TimeZone.getTimeZone("America/New_York")
+    val dstDay =
+      winterDay.copy(
+        year = 2026,
+        month = 10,
+        day = 31,
+        maghribMinutes = 17.0 * 60.0,
+        ishaMinutes = 18.5 * 60.0,
+      )
+    val dstNext = dstDay.copy(month = 11, day = 1, fajrMinutes = 5.0 * 60.0)
+    val dstMidnightEpoch =
+      PrayerTimeCalculator.prayerEndEpochMillis(
+        schedule = dstDay,
+        prayer = com.example.model.PrayerType.ISHA,
+        tz = nyTz,
+        nextDaySchedule = dstNext,
+        ishaHanafiEnd = true,
+      )!!
+    assertEquals("11:30 PM", PrayerTimeCalculator.formatEpochTime(dstMidnightEpoch, nyTz, use24HourFormat = false))
+    assertEquals("23:30", PrayerTimeCalculator.formatEpochTime(dstMidnightEpoch, nyTz, use24HourFormat = true))
+
+    // Rounding rollover: 23:59:30 UTC rounds to 00:00
+    val nearMidnight =
+      java.util.Calendar.getInstance(tz).apply {
+        set(2026, java.util.Calendar.DECEMBER, 22, 23, 59, 30)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    assertEquals("00:00", PrayerTimeCalculator.formatEpochTime(nearMidnight, tz, use24HourFormat = true))
+  }
+
+  @Test
+  fun `resolveActiveIshaEndEpochMillis chooses yesterday night before today fajr and tonight afterward`() {
+    val tz = java.util.TimeZone.getTimeZone("UTC")
+    val yesterday =
+      com.example.model.DailyPrayerSchedule(
+        year = 2026,
+        month = 6,
+        day = 21,
+        hijriDateText = "",
+        fajrMinutes = 240.0,
+        sunriseMinutes = 330.0,
+        dhuhrMinutes = 720.0,
+        asrMinutes = 960.0,
+        maghribMinutes = 1260.0, // 21:00
+        ishaMinutes = 1350.0,
+      )
+    val today = yesterday.copy(day = 22, fajrMinutes = 242.0) // 04:02
+    val tomorrow = yesterday.copy(day = 23, fajrMinutes = 244.0) // 04:04
+
+    // At 00:15 on June 22 (before 04:02 Fajr), Hanafi midnight is midpoint of June 21 21:00 -> June 22 04:02 = 00:31 on June 22
+    val postMidnightBeforeFajr =
+      java.util.Calendar.getInstance(tz).apply {
+        set(2026, java.util.Calendar.JUNE, 22, 0, 15, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    val activeHanafiPostMidnight =
+      PrayerTimeCalculator.resolveActiveIshaEndEpochMillis(
+        nowMillis = postMidnightBeforeFajr,
+        yesterdaySchedule = yesterday,
+        todaySchedule = today,
+        tomorrowSchedule = tomorrow,
+        tz = tz,
+        ishaHanafiEnd = true,
+      )!!
+    assertEquals("00:31", PrayerTimeCalculator.formatEpochTime(activeHanafiPostMidnight, tz, use24HourFormat = true))
+
+    // Standard mode at 00:15 on June 22 ends at today's Fajr (04:02)
+    val activeStandardPostMidnight =
+      PrayerTimeCalculator.resolveActiveIshaEndEpochMillis(
+        nowMillis = postMidnightBeforeFajr,
+        yesterdaySchedule = yesterday,
+        todaySchedule = today,
+        tomorrowSchedule = tomorrow,
+        tz = tz,
+        ishaHanafiEnd = false,
+      )!!
+    assertEquals("04:02", PrayerTimeCalculator.formatEpochTime(activeStandardPostMidnight, tz, use24HourFormat = true))
+
+    // At 23:00 on June 22 (after today's Fajr), Hanafi midnight resolves tonight's span (midpoint of June 22 21:00 -> June 23 04:04 = 00:32 on June 23)
+    val tonightLate =
+      java.util.Calendar.getInstance(tz).apply {
+        set(2026, java.util.Calendar.JUNE, 22, 23, 0, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    val activeHanafiTonight =
+      PrayerTimeCalculator.resolveActiveIshaEndEpochMillis(
+        nowMillis = tonightLate,
+        yesterdaySchedule = yesterday,
+        todaySchedule = today,
+        tomorrowSchedule = tomorrow,
+        tz = tz,
+        ishaHanafiEnd = true,
+      )!!
+    assertEquals("00:32", PrayerTimeCalculator.formatEpochTime(activeHanafiTonight, tz, use24HourFormat = true))
+  }
 }
 
 

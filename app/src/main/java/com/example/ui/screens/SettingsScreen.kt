@@ -572,15 +572,50 @@ fun SettingsScreen(
 
             PrayerType.obligatoryPrayers.forEachIndexed { idx, prayer ->
               val endCfg = settings.endReminderFor(prayer)
+              val ishaHanafiEnd = prayer == PrayerType.ISHA && endCfg.ishaHanafiEnd
               val endTimeStr =
                 uiState.todaySchedule?.let { sched ->
-                  PrayerTimeCalculator.endMinutesFor(sched, prayer, uiState.tomorrowSchedule)?.let { mins ->
-                    PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat)
+                  if (prayer == PrayerType.ISHA) {
+                    val tz = java.util.TimeZone.getTimeZone(settings.location.timeZoneId)
+                    val yesterdayEnd =
+                      uiState.yesterdaySchedule?.let { yesterday ->
+                        PrayerTimeCalculator.prayerEndEpochMillis(
+                          schedule = yesterday,
+                          prayer = PrayerType.ISHA,
+                          tz = tz,
+                          nextDaySchedule = sched,
+                          ishaHanafiEnd = ishaHanafiEnd,
+                        )
+                      }
+                    val endEpoch =
+                      if (yesterdayEnd != null && yesterdayEnd > uiState.nowEpochMillis) {
+                        yesterdayEnd
+                      } else {
+                        PrayerTimeCalculator.prayerEndEpochMillis(
+                          schedule = sched,
+                          prayer = PrayerType.ISHA,
+                          tz = tz,
+                          nextDaySchedule = uiState.tomorrowSchedule,
+                          ishaHanafiEnd = ishaHanafiEnd,
+                        )
+                      }
+                    endEpoch?.let { epoch ->
+                      PrayerTimeCalculator.formatEpochTime(epoch, tz, settings.use24HourFormat)
+                    }
+                  } else {
+                    PrayerTimeCalculator.endMinutesFor(
+                      schedule = sched,
+                      prayer = prayer,
+                      nextDaySchedule = uiState.tomorrowSchedule,
+                      ishaHanafiEnd = false,
+                    )?.let { mins ->
+                      PrayerTimeCalculator.formatMinutes(mins, settings.use24HourFormat)
+                    }
                   }
                 }
               val boundarySubtitle =
                 buildString {
-                  append("Ends at ${prayer.endBoundaryLabel()}")
+                  append("Ends at ${prayer.endBoundaryLabel(ishaHanafiEnd = ishaHanafiEnd)}")
                   if (endTimeStr != null) {
                     append(" · $endTimeStr")
                   }

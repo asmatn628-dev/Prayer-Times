@@ -76,6 +76,7 @@ class PrayerPreferencesRepository(private val context: Context) {
     fun endReminderEnabled(prayer: PrayerType) = booleanPreferencesKey("end_reminder_enabled_${prayer.name}")
     fun endReminderMinutes(prayer: PrayerType) = intPreferencesKey("end_reminder_minutes_${prayer.name}")
     fun endReminderSound(prayer: PrayerType) = stringPreferencesKey("end_reminder_sound_${prayer.name}")
+    val ISHA_HANAFI_END = booleanPreferencesKey("end_reminder_isha_hanafi_end")
 
     val ISHRAQ_REMINDER_ENABLED = booleanPreferencesKey("ishraq_reminder_enabled")
     val ISHRAQ_REMINDER_SOUND = stringPreferencesKey("ishraq_reminder_sound")
@@ -256,6 +257,9 @@ class PrayerPreferencesRepository(private val context: Context) {
             enabled = prefs[Keys.endReminderEnabled(prayer)] ?: def.enabled,
             minutesBefore = (prefs[Keys.endReminderMinutes(prayer)] ?: def.minutesBefore).coerceIn(5, 60),
             sound = prefs[Keys.endReminderSound(prayer)]?.let { AdhanSound.fromId(it) } ?: def.sound,
+            ishaHanafiEnd =
+              if (prayer == PrayerType.ISHA) prefs[Keys.ISHA_HANAFI_END] ?: def.ishaHanafiEnd
+              else false,
           )
         }
       }
@@ -455,6 +459,9 @@ class PrayerPreferencesRepository(private val context: Context) {
         prefs[Keys.FAJR_END_REMINDER_MINUTES] = clampedMinutes
         prefs[Keys.FAJR_END_REMINDER_SOUND] = config.sound.id
       }
+      if (prayer == PrayerType.ISHA) {
+        prefs[Keys.ISHA_HANAFI_END] = config.ishaHanafiEnd
+      }
     }
   }
 
@@ -469,6 +476,9 @@ class PrayerPreferencesRepository(private val context: Context) {
           prefs[Keys.FAJR_END_REMINDER_ENABLED] = def.enabled
           prefs[Keys.FAJR_END_REMINDER_MINUTES] = def.minutesBefore
           prefs[Keys.FAJR_END_REMINDER_SOUND] = def.sound.id
+        }
+        if (prayer == PrayerType.ISHA) {
+          prefs[Keys.ISHA_HANAFI_END] = def.ishaHanafiEnd
         }
       }
     }
